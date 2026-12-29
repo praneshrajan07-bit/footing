@@ -154,6 +154,9 @@ def _entry(title: str, district: str, page: int, body: list[str], default_date: 
         "apprentice_dollars": sorted({a["rate"] for a in _amounts(apprentices, default_date, 5.0) + scale}),
         "apprentice_percents": sorted({float(p) for p in _PERCENT.findall(learning)
                                        if 25 <= float(p) <= 99}),
+        # Every amount on the page, understood or not. None of them is ever used against a firm.
+        "printed": sorted({float(m.group(1)) for line in body for m in _MONEY.finditer(line)
+                           if 10 <= float(m.group(1)) <= HIGHEST_PLAUSIBLE_WAGE}),
         "outside_premium": _outside_premium(body),
         "overtime_codes": re.findall(r"[A-Z]{1,2}\d?", codes.group(1)) if codes else [],
     }

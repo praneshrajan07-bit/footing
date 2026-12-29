@@ -1,6 +1,6 @@
 """Judge every line of the State's record and write the answers people look up.
 
-Two protections live here, because they need the whole record and not one line:
+Three protections live here, because they need the whole record and not one line:
 
 * A page of the law is used against a firm only if at least one OTHER firm's payroll matches
   that page to the cent. Then two sources agree on what the page says: this program's reading
@@ -8,6 +8,8 @@ Two protections live here, because they need the whole record and not one line:
 * If three or more firms file the very same rate and it looks too low, the likeliest mistake is
   in this program's reading of the law. Those lines become "unknown". (Round amounts such as
   $25.00 are counted county by county, because unrelated firms do pick those by themselves.)
+* If a third or more of the firms filing a specialty in a county look short, the program is
+  more likely wrong about that specialty than all of them are. Those lines become "unknown".
 
 And one more reading needs the firm's own payroll: a rate that is exactly 80% of what the firm
 pays its journeyworkers in the same trade is an apprentice's, whatever the title says.
@@ -30,6 +32,7 @@ from .check import COMMON_STEPS, Law, Line, check, family
 KINDS = ("right", "clear", "title", "form", "short", "unknown")
 FLAGGED = ("title", "form", "short")
 SAME_RATE_FIRMS = 3
+DOUBTFUL_SHARE = 1 / 3
 
 
 def load_law(folder: Path) -> tuple[Law, dict]:
@@ -67,6 +70,14 @@ def judge(rows, law: Law, counties: dict):
             own_rates[(r["firm"], family(r["trade"]))].add(line.straight_rate)
         judged.append((r, line, v))
 
+    filing, looking_short = defaultdict(set), defaultdict(set)
+    for r, line, v in judged:
+        filing[(line.trade, line.counties)].add(r["firm"])
+        if v.kind == "short" and v.findings[0]["rule"] == "BASE":
+            looking_short[(line.trade, line.counties)].add(r["firm"])
+    doubtful = {k for k, firms in looking_short.items()
+                if len(firms) >= 2 and len(firms) >= DOUBTFUL_SHARE * len(filing[k])}
+
     pages = defaultdict(set)  # (county, trade family) -> firms confirming any page of it
     for (county, title, _), firms in matches.items():
         pages[(county, title)] |= firms
@@ -79,6 +90,8 @@ def judge(rows, law: Law, counties: dict):
                 v = _withdraw(v, "no other firm's payroll confirms this program's reading of that page")
             elif v.kind == "short" and len(same_rate[_rate_key(line, v)]) >= SAME_RATE_FIRMS:
                 v = _withdraw(v, "several firms file exactly this rate, so this program may have missed a wage")
+            elif v.kind == "short" and v.findings[0]["rule"] == "BASE" and (line.trade, line.counties) in doubtful:
+                v = _withdraw(v, "a third or more of the firms filing this specialty here look short, so this program may be wrong about it")
             elif v.kind == "short" and not line.apprentice:
                 step = _own_step(line, own_rates[(r["firm"], family(r["trade"]))])
                 if step:
