@@ -77,6 +77,7 @@ td.name { overflow-wrap: anywhere; }
 .line { background: var(--card); border: 1px solid var(--rule); border-left: 5px solid var(--hold); padding: .9rem 1.1rem;
   margin: 0 0 .8rem; }
 .line.ask { border-left-color: #d98a00; }
+.line.closed { border-left-color: var(--rule); }
 .line h4 { margin: 0 0 .35rem; font-size: 1rem; }
 .line p { margin: .3rem 0; max-width: 68ch; }
 .sum { font-variant-numeric: tabular-nums; }
@@ -90,6 +91,11 @@ textarea { min-height: 11rem; line-height: 1.45; }
 dialog { border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); width: min(44rem, 94vw); padding: 1.25rem; }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
 dialog h3 { margin-top: 0; }
+fieldset { border: 0; padding: 0; margin: 0 0 1rem; }
+legend { color: var(--soft); font-size: .94rem; padding: 0; margin-bottom: .3rem; }
+.choice { display: flex; gap: .6rem; align-items: baseline; padding: .3rem 0; cursor: pointer; }
+.choice input { flex: none; width: auto; accent-color: #1d3b34; }
+.answer { background: var(--ok-bg); padding: .5rem .8rem; border-radius: 4px; max-width: 68ch; }
 .bar { display: flex; height: 1.1rem; margin: .75rem 0 .5rem; border: 1px solid var(--rule); }
 .bar i { display: block; }
 .bar .right { background: #2f6b46; } .bar .clear { background: #9cc3a6; } .bar .ask { background: #e0a42e; }
