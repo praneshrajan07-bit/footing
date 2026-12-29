@@ -84,6 +84,10 @@ td.name { overflow-wrap: anywhere; }
 .sum b { white-space: nowrap; }
 .sources { display: flex; flex-wrap: wrap; gap: .1rem 1.2rem; }
 .more { margin: .5rem 0 1.5rem; }
+.wide { overflow-x: auto; margin: .5rem 0; }
+table.small { font-size: .9rem; }
+table.small th, table.small td { padding: .35rem .6rem; }
+details summary { cursor: pointer; }
 .line:first-of-type { margin-top: .8rem; }
 .proof { border-top: 1px solid var(--rule); margin-top: 2rem; }
 .sign { display: none; }
@@ -109,11 +113,11 @@ footer { border-top: 1px solid var(--rule); margin-top: 3.5rem; padding-top: 1re
 footer p { max-width: 70ch; }
 
 @media (max-width: 40rem) {
-  table, tbody, tr, td { display: block; }
-  thead { position: absolute; left: -99rem; }
-  tr { border-top: 1px solid var(--rule); padding: .55rem 0; }
-  td, th { border: 0; padding: .12rem .8rem; }
-  .num { text-align: left; }
+  table:not(.small), table:not(.small) :is(tbody, tr, td) { display: block; }
+  table:not(.small) thead { position: absolute; left: -99rem; }
+  table:not(.small) tr { border-top: 1px solid var(--rule); padding: .55rem 0; }
+  table:not(.small) :is(td, th) { border: 0; padding: .12rem .8rem; }
+  table:not(.small) .num { text-align: left; }
   td[data-label]::before { content: attr(data-label) ": "; color: var(--soft); }
   nav a { margin-left: 0; margin-right: 1rem; }
 }

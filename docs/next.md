@@ -18,11 +18,12 @@ After the second copy, `python -m footing memory` says what was added, edited an
 
 **6. Then the public owners.** They must review the same payrolls, and the closest winner sold to them first. They can already paste their project numbers into *Check a list*.
 
-**7. The field behind.** Washington State publishes [totals by project](https://data.wa.gov/d/ijvn-uemp) from its certified payrolls, not single lines. No other state was found that publishes lines. If New York stays alone, the next step is a contractor's own files, checked in the browser, where class and benefits are known and most of what is missed today would be seen.
+**7. The field behind.** Washington State publishes [totals by project](https://data.wa.gov/d/ijvn-uemp) from its certified payrolls, not single lines. No other state was found that publishes lines. If New York stays alone, the next step is a contractor's own files, checked in the browser, where class and benefits are known and most of what is missed today would be seen. That needs the names of the classes read as reliably as the wages are now: in many tables of the PDF they stand one row out of step.
 
 ## Known gaps
 
 - 62 entries of the schedule for welders have no wage of their own (they follow the trade they work in), and 2 for trenchless work could not be read. Lines that need them are not judged.
+- For building laborers in New York City the lowest wage on file is $28.62. That is an apprentice's amount which the PDF's layout moved above the heading. The true one is $30.29 (page 1175). The mistake can only miss something, not accuse.
 - The schedule is reissued every month with small corrections. Read each new edition with `python -m footing law schedule.pdf`, then run the tests and `prove`.
 - New York City publishes its own projects separately. They are not read yet.
 - There is no licence file. Until you choose one, nobody else may use the code.

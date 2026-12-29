@@ -94,6 +94,24 @@ function open(items) {
     owed: short.reduce((t, i) => t + i.owed, 0), lines: (list) => list.reduce((t, i) => t + i.times, 0) };
 }
 
+// The same worker at the same rate comes back every week. All of those lines are one question.
+function gather(items) {
+  const groups = new Map();
+  for (const i of items) {
+    const both = i.kind === "short" || i.why === "benefits" || i.why === "overtime";
+    const key = [i.kind, i.why, i.firm, i.project, i.trade, i.apprentice, i.st_rate, both && i.ot_rate, settled(i)].join("|");
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(i);
+  }
+  const total = (list, what) => list.reduce((t, i) => t + i[what], 0);
+  return [...groups.values()].map((list) => {
+    const ends = list.map((i) => i.week).sort();
+    return { ...list[0], list, owed: total(list, "owed"), if_not: total(list, "if_not"), count: total(list, "times"),
+      when: (list.length > 1 ? `${many(total(list, "times"), "line")}, ` : "") +
+        (ends[0] === ends.at(-1) ? `week ending ${day(ends[0])}` : `weeks ending ${day(ends[0])} to ${day(ends.at(-1))}`) };
+  }).sort((a, b) => (a.kind !== "short") - (b.kind !== "short") || b.owed - a.owed || b.if_not - a.if_not);
+}
+
 const answered = (a) => `${day(a.on)}: ${RESULTS[a.result]}.${a.note ? ` "${a.note}"` : ""}`;
 
 const interest = (items) => items.reduce((sum, i) => {
@@ -103,12 +121,12 @@ const interest = (items) => items.reduce((sum, i) => {
 
 function status(row) {
   if (row.short) return { cls: "hold", text: `Hold ${money(row.owed)}` };
-  if (row.ask) return { cls: "ask", text: `Ask about ${many(row.ask, "line")}` };
+  if (row.ask) return { cls: "ask", text: `Ask ${many(row.ask, "question")}` };
   return { cls: "ok", text: row.closed ? "Answered" : "Nothing found" };
 }
 const statusOf = (items) => {
   const o = open(items);
-  return status({ short: o.short.length, ask: o.lines(o.asks), owed: o.owed, closed: o.closed });
+  return status({ short: o.short.length, ask: gather(o.asks).length, owed: o.owed, closed: o.closed });
 };
 const tag = (s) => el("span", { cls: `tag ${s.cls}` }, s.text);
 const out = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
@@ -121,9 +139,9 @@ const TOPIC = { title: "the worker's title", county: "the project's address", re
   slip: "the overtime rate", box: "the overtime hours", holiday: "the holiday" };
 
 // Why a line is a question: what the form shows, and what would settle it.
-function question(i) {
+function question(i, owed = i.if_not) {
   const law = i.law;
-  const otherwise = `at least ${money(i.if_not)} is owed.`;
+  const otherwise = `at least ${money(owed)} is owed.`;
   const paid = `Paid ${rate(i.st_rate)} an hour.`;
   return {
     title: () => [`${paid} That is ${law.label}. The form says ${i.apprentice ? "apprentice" : "journeyworker"}.`,
@@ -173,34 +191,52 @@ function sum(i) {
   ].filter(Boolean);
 }
 
-function line(i, showProject) {
-  const heading = [`Week ending ${day(i.week)}`, i.trade, i.apprentice && "Apprentice",
-    showProject && `project ${i.project}`].filter(Boolean).join(" · ");
-  const filed = [i.st_hours ? `${hours(i.st_hours)} at ${rate(i.st_rate)}` : `ordinary rate ${rate(i.st_rate)}`,
-    i.ot_hours ? `${hours(i.ot_hours)} overtime at ${rate(i.ot_rate)}` : null].filter(Boolean).join(", ");
-  const total = i.kind === "short" ? `At least ${money(i.owed)} short` : `Ask about ${TOPIC[i.why]}`;
+const filed = (i) => [i.st_hours ? `${hours(i.st_hours)} at ${rate(i.st_rate)}` : `ordinary rate ${rate(i.st_rate)}`,
+  i.ot_hours ? `${hours(i.ot_hours)} overtime at ${rate(i.ot_rate)}` : null].filter(Boolean).join(", ");
+const record = (i, text) => (HIDE ? null : out(i.source, text));
+
+function card(g, showProject) {
+  const i = g.list[0]; // the line with the most at stake speaks for the rest
   const closed = settled(i);
-  return el("article", { cls: `line ${closed ? "closed" : i.kind}` },
+  const short = g.kind === "short";
+  const several = g.list.length > 1;
+  const heading = [short ? `At least ${money(g.owed)} short` : `Ask about ${TOPIC[g.why]}`, i.trade, i.apprentice && "Apprentice",
+    g.when, showProject && `project ${i.project}`].filter(Boolean).join(" · ");
+  const words = short ? sum(i) : question(i, g.if_not);
+  return el("article", { cls: `line ${closed ? "closed" : g.kind}` },
     closed ? el("p", { cls: "note" }, "Closed by the answer you recorded.") : null,
-    el("h4", {}, `${total} · ${heading}`),
-    i.kind === "short" ? null : el("p", {}, `Filed: ${filed}.`),
-    (i.kind === "short" ? sum(i) : question(i)).map((s) => (Array.isArray(s)
-      ? el("p", { cls: "sum" }, s[0], el("b", {}, s[1]))
-      : el("p", { cls: i.kind === "short" ? "maybe" : null }, s))),
-    i.times > 1 ? el("p", {}, `${count(i.times)} identical lines were filed: as many workers, or one filed more than once. The amount is counted once.`) : null,
-    el("p", { cls: "sources" },
-      HIDE ? null : out(i.source, "The State's record of this line"),
+    el("h4", {}, heading),
+    several ? el("p", {}, `${short ? "The largest," : "For example, the"} week ending ${day(i.week)}: ${short ? "" : `${filed(i)}.`}`) : short ? null : el("p", {}, `Filed: ${filed(i)}.`),
+    words.map((w) => (Array.isArray(w) ? el("p", { cls: "sum" }, w[0], el("b", {}, w[1])) : el("p", { cls: short ? "maybe" : null }, w))),
+    several ? each(g, short) : i.times > 1 ? el("p", {}, twice(i)) : null,
+    el("p", { cls: "sources" }, several ? null : record(i, "The State's record of this line"),
       [i.law, i.lowest].filter((e, n) => !n || e.page !== i.law.page).map((e) => [
         out(`${stats.law.source}#page=${e.page}`, `The State's wage schedule, page ${e.page}`),
         el("span", {}, `${e.title}, ${e.county} County. ${many(e.confirmed_by, "other firm")} filed exactly the wages listed there.`)])));
 }
 
-function lines(items, showProject, first = 12) {
-  const box = el("div", {}, items.slice(0, first).map((i) => line(i, showProject)));
-  if (items.length > first) {
+const twice = (i) => `${count(i.times)} identical lines were filed: as many workers, or one filed more than once. The amount is counted once.`;
+
+// Every line behind a card, each with its own sum and its own link to the State.
+function each(g, short) {
+  const head = ["Week ending", "Ordinary", "Overtime", ...(short ? ["Paid", "Least allowed", "Missing"] : ["Owed if not"]), HIDE ? null : "At the State"].filter(Boolean);
+  const num = (text) => el("td", { cls: "num" }, text);
+  return el("details", {}, el("summary", {}, `All ${many(g.list.length, "line")}`), el("div", { cls: "wide" }, el("table", { cls: "small" },
+    el("thead", {}, el("tr", {}, head.map((h, n) => el("th", { scope: "col", cls: n && n < head.length - (HIDE ? 0 : 1) ? "num" : null }, h)))),
+    el("tbody", {}, [...g.list].sort((a, b) => a.week.localeCompare(b.week)).map((i) => el("tr", {},
+      el("td", {}, day(i.week), i.times > 1 ? ` (${i.times} alike, counted once)` : null),
+      num(i.st_hours ? `${+i.st_hours.toFixed(2)} h × ${rate(i.st_rate)}` : ""), num(i.ot_hours ? `${+i.ot_hours.toFixed(2)} h × ${rate(i.ot_rate)}` : ""),
+      short ? [num(money(i.total.paid)), num(money(i.total.least)), num(money(i.owed))] : num(money(i.if_not)),
+      HIDE ? null : el("td", {}, record(i, "record"))))))));
+}
+
+function cards(items, showProject, first = 8) {
+  const all = gather(items);
+  const box = el("div", {}, all.slice(0, first).map((g) => card(g, showProject)));
+  if (all.length > first) {
     box.append(el("p", { cls: "more" }, el("button", { type: "button", cls: "quiet", onclick: (e) => {
-      e.target.parentNode.replaceWith(...items.slice(first).map((i) => line(i, showProject)));
-    } }, `Show ${many(items.length - first, "more line")}`)));
+      e.target.parentNode.replaceWith(...all.slice(first).map((g) => card(g, showProject)));
+    } }, `Show ${count(all.length - first)} more`)));
   }
   return box;
 }
@@ -227,30 +263,23 @@ function save(filename, text, type = "text/csv") {
 }
 
 function letter(firm, project, items) {
-  const short = items.filter((i) => i.kind === "short");
-  const asks = items.filter((i) => i.kind !== "short");
-  const owed = short.reduce((s, i) => s + i.owed, 0);
-  const row = (i) => `- Week ending ${day(i.week)}, ${i.trade}: ${hours(i.st_hours)} at ${rate(i.st_rate)}` +
-    `${i.ot_hours ? `, ${hours(i.ot_hours)} overtime at ${rate(i.ot_rate)}` : ""}. ` +
-    (i.kind === "short" ? `At least ${money(i.owed)} below the State's wage schedule (page ${i.law.page}).` : question(i)[1]) +
-    (i.times > 1 ? ` Filed ${i.times} times, counted once.` : "");
-  // Several workers with the same hours and rates are one line in the letter, with their number.
-  const rows = (list) => {
-    const seen = new Map();
-    for (const text of list.map(row)) seen.set(text, (seen.get(text) || 0) + 1);
-    return [...seen].map(([text, n]) => (n > 1 ? `${text} (${n} lines like this)` : text));
-  };
+  const all = gather(items);
+  const short = all.filter((g) => g.kind === "short");
+  const asks = all.filter((g) => g.kind === "ask");
+  const point = (g) => `- ${g.trade}, ${rate(g.st_rate)} an hour, ${g.when}. ` +
+    (g.kind === "short" ? `At least ${money(g.owed)} below the State's wage schedule (page ${g.law.page}).`
+      : `${question(g.list[0], g.if_not).at(-1)}`);
   return [
     `To: ${name(firm)}`,
     `Project: ${project}`,
     "",
     "We checked the payroll you filed with the State for this project against the State's wage schedule." +
-    " As main contractor we are responsible for it (Labor Law, section 223), so we ask you to look at the lines below.",
+    " As main contractor we are responsible for it (Labor Law, section 223), so we ask you to look at the points below.",
     "",
-    ...(short.length ? [`Below the schedule as filed, at least ${money(owed)} in total:`, ...rows(short), ""] : []),
-    ...(asks.length ? ["Questions about the form:", ...rows(asks), ""] : []),
-    "For each line please either correct the filing, or pay the difference and send us proof of payment.",
-    "If a line is right as it stands, tell us why and we will correct our own records.",
+    ...(short.length ? [`Below the schedule as filed, at least ${money(short.reduce((t, g) => t + g.owed, 0))} in total:`, ...short.map(point), ""] : []),
+    ...(asks.length ? ["Questions about the form:", ...asks.map(point), ""] : []),
+    "For each point please either correct the filing, or pay the difference and send us proof of payment.",
+    "If something is right as it stands, tell us why and we will correct our own records.",
     "",
     "Please answer by: [date]",
   ].join("\n");
@@ -301,7 +330,7 @@ function recordAnswer(project, firm, items, done) {
   const close = () => { box.close(); done(); };
   const box = el("dialog", { "aria-label": "Record the answer" },
     el("h3", {}, `What did ${name(firm)} say?`),
-    el("fieldset", {}, el("legend", {}, `About ${many(items.length, "line")} on this job`), choices),
+    el("fieldset", {}, el("legend", {}, `About ${many(gather(items).length, "point")}, ${many(items.length, "line")} on this job`), choices),
     el("label", { for: "said" }, "In their words, with any proof they sent (optional)"), note,
     el("p", { cls: "note" }, "Kept in this browser only, and printed with this page. Lines filed later will be new questions."),
     el("div", { cls: "actions" },
@@ -327,11 +356,11 @@ function notJudged(body) {
 
 function summary(body, who) {
   const o = open(body.items);
-  const asks = o.lines(o.asks);
+  const asks = gather(o.asks).length;
   const maybe = o.asks.reduce((t, i) => t + i.if_not, 0);
   const firms = new Set(o.short.map((i) => i.firm)).size;
-  const askMore = asks ? `Ask about ${many(asks, o.short.length ? "more line" : "line")}: ${o.short.length ? "they are" : "each is"} lawful if the form is wrong in the way it seems to be. If none of them is, at least ${money(maybe)} is owed on them.` : null;
-  const closed = o.closed ? el("p", {}, `${many(o.closed, "finding")} closed by the answers you recorded.`) : null;
+  const askMore = asks ? `Ask ${many(asks, "question")} about ${many(o.lines(o.asks), o.short.length ? "more line" : "line")}. The pay is lawful if the form is wrong in the way it seems to be. If it is not, at least ${money(maybe)} is owed.` : null;
+  const closed = o.closed ? el("p", {}, `${many(o.closed, "line")} closed by the answers you recorded.`) : null;
   if (o.short.length) {
     return el("div", { cls: "decision hold" },
       el("strong", { cls: "big" }, who === "project" ? `Hold back at least ${money(o.owed)}` : `At least ${money(o.owed)} is missing, as filed`),
@@ -344,7 +373,7 @@ function summary(body, who) {
   const rest = `${count(body.kinds.right)} of ${many(body.lines, "line")} equal the State's wages to the cent. Another ${count(body.kinds.clear)} show nothing below the law.`;
   if (asks) {
     return el("div", { cls: "decision ask" },
-      el("strong", { cls: "big" }, `Nothing to hold back. ${many(asks, "line")} to ask about.`),
+      el("strong", { cls: "big" }, `Nothing to hold back. ${many(asks, "question")} to ask.`),
       el("p", {}, askMore), closed, el("p", {}, rest));
   }
   return el("div", { cls: "decision" },
@@ -385,7 +414,7 @@ async function showProject(key) {
             onclick: () => showLetter(f.key, HIDE ? title : `${body.name || ""} (${key})`, a && a.result !== "asked" ? fresh : items) }, "Write to this firm"),
           el("button", { type: "button", cls: "quiet", onclick: () => recordAnswer(key, f.key, items, () => showProject(key)) },
             a ? "Change the answer" : "Record the answer")),
-        lines(items, false, 6));
+        cards(items, false));
     }),
     notJudged(body) || "", proof(body, HIDE ? title : `Project ${key}`));
 }
@@ -400,8 +429,8 @@ async function showFirm(id) {
     summary(body, "firm"),
     body.items.length ? el("div", { cls: "actions" },
       el("button", { type: "button", cls: "quiet", onclick: () => save("footing-firm.csv", csv(body.items)) }, "Save the lines (CSV)")) : "",
-    body.items.length ? el("h3", {}, "Lines to look at") : "",
-    body.items.length ? lines(body.items, !HIDE) : "",
+    body.items.length ? el("h3", {}, "What to look at") : "",
+    body.items.length ? cards(body.items, !HIDE) : "",
     notJudged(body) || "",
     body.projects.length ? el("h3", {}, "Projects") : "",
     body.projects.length ? el("table", {},
