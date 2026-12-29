@@ -400,6 +400,8 @@ function showAbout() {
       el("p", {}, `Contractors on New York public work must file their payroll with the State, under oath, and the State publishes it without workers' names (Labor Law 220-j). Footing has read the ${count(stats.law.pages)}-page wage schedule and compares the two, line by line.`),
       el("h3", {}, `${count(total)} payroll lines since 1 July 2026`), bar,
       el("ul", { cls: "key" }, rows.map(([cls, n, t]) => el("li", {}, el("span", { cls: "bar" }), el("b", {}, count(n)), t))),
+      stats.kept_old_rate.lines ? el("p", {}, `${count(stats.kept_old_rate.lines)} of the ${count(k.short)} short lines, from ${many(stats.kept_old_rate.firms, "firm")}, pay exactly what the same firm paid before 1 July. ` +
+        "The State raised the wage that day, and the firm did not. Sending every subcontractor the new schedule each July prevents these.") : null,
       el("h3", {}, "What counts as below the law"),
       el("p", {}, "A line is short when everything it pays is less than the least the State allows anyone in that trade in that county for those hours: the lowest listed wage for the first 40, and time and a half of it for the rest. If even the sum is too small, no other class, title or benefit plan makes it lawful."),
       el("p", {}, "A line is a question when it breaks a rule on its face but pays enough in total, or when its own numbers point to an innocent reason."),
