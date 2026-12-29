@@ -20,7 +20,7 @@ To try to break it:
 
 ```
 python -m footing prove     a false law, planted underpayments, honest mistakes, a simple rule: about 75 seconds
-python -m unittest          26 tests: about ten seconds
+python -m unittest          27 tests: about ten seconds
 ```
 
 The State's record changes every day, so your figures will differ a little from the ones written here (29 December 2026).
@@ -29,11 +29,11 @@ The State's record changes every day, so your figures will differ a little from 
 
 | Result | Meaning | Lines |
 |---|---|---|
-| **Short** | Everything the line pays is less than the least the State allows anyone in that trade there for those hours | 985, at 159 firms, at least $236,827 |
-| **Ask** | It breaks a rule on its face, but pays enough in total, or its own numbers point to an innocent reason. The page says which question to ask | 16,726 |
-| **Equal to the law** | The rate is a listed wage for that trade there, to the cent, alone or with its benefits | 393,452 |
-| **Nothing found** | Nothing below the law on its face | 370,958 |
-| **Cannot be judged** | The record or the program cannot decide, and it says why | 79,235 |
+| **Short** | Everything the line pays is less than the least the State allows anyone in that trade there for those hours | 900, at 145 firms, at least $236,610 |
+| **Ask** | It breaks a rule on its face, but pays enough in total, or its own numbers point to an innocent reason. The page says which question to ask | 17,735 |
+| **Equal to the law** | The rate is a listed wage for that trade there, to the cent, alone or with its benefits | 411,269 |
+| **Nothing found** | Nothing below the law on its face | 353,141 |
+| **Cannot be judged** | The record or the program cannot decide, and it says why | 78,311 |
 
 ## What it cannot see
 
