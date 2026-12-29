@@ -40,6 +40,7 @@ The State's record changes every day, so your figures will differ a little from 
 ## What it cannot see
 
 - What was never filed, or cash that changed hands. It checks what was sworn, not what happened.
+- The latest weeks. Payrolls are due every thirty days. On 29 December about half of the usual number of lines was there for a week 16 days old, and nine in ten for one 58 days old.
 - Most smaller shortfalls. The record does not say which class a worker is in or how benefits are paid, so every line is held only to the lowest wage of its whole trade. A line paid 22% too little is missed more often than it is seen.
 - Weeks before July 2026, daily overtime, Sunday and holiday rates, and New York City's own projects.
 

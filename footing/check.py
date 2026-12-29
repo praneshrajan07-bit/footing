@@ -26,7 +26,7 @@ firm, not findings. Such a line is "ask", and `why` says which question:
     overtime     the overtime rate does not show the half on top, though the total is enough
     forty        more than 40 hours at the ordinary rate, though the total is enough
     rate         a rate below every listed wage, though the total is enough
-    week         the form's total pay for the week covers what the line's rates do not
+    week         the line is most of a week, and the form's total pay for that week is enough
     slip         the overtime rate is the number of overtime hours, typed twice
     box          no more than 40 hours in all, so the "overtime" may be ordinary time
     holiday      the hours above 40 may be a paid holiday in that week
@@ -46,6 +46,7 @@ CENT = 0.011  # filings round half-cents either way
 STATE_MINIMUM_WAGE = 16.00  # upstate, 2026: nobody's base wage can be lower
 LOWEST_PLAUSIBLE_RATE, HIGHEST_PLAUSIBLE_RATE = 10.0, 300.0  # outside these, a typing slip
 FULL_WEEK = 40
+MOST_OF_A_WEEK = 32
 MOST_HOURS_IN_A_WEEK = 112  # sixteen hours a day, seven days
 TOO_LITTLE_TO_RAISE = 1.00  # a week's difference under a dollar is rounding, not a claim
 JUST_ABOVE = 1.005  # an apprentice paid up to half a percent more than a printed step
@@ -373,8 +374,9 @@ def _lawful_at(line: Line, law: dict, weeks: int) -> bool:
 
 def _innocent(line: Line, wage: float, overtime: float, total: dict, weeks: int) -> str | None:
     """An innocent reading of a line whose sum is too small, if its own numbers support one."""
-    if line.week_pay >= total["least"] - 0.5:
-        return "week"
+    worked = line.straight_hours + line.overtime_hours
+    if line.week_pay >= total["least"] - 0.5 and worked >= MOST_OF_A_WEEK * weeks:
+        return "week"  # on fewer hours, such a total most likely covers other jobs as well
     if line.overtime_hours and abs(line.overtime_rate - line.overtime_hours) < 0.005 and line.straight_rate >= wage - CENT:
         return "slip"
     if (line.overtime_hours > 0 and line.straight_hours + line.overtime_hours <= FULL_WEEK * weeks + CENT

@@ -281,7 +281,7 @@ def write(judged, too_early: int, law: Law, seal: dict, out: Path) -> dict:
 
 def _tally() -> dict:
     return dict(lines=0, kinds=Counter(), unsure=Counter(), owed=0.0, name="", agency="",
-                first="9999", last="", inside=defaultdict(lambda: [0, 0, 0, 0.0, ""]))
+                first="9999", last="", inside=defaultdict(lambda: [0, 0, 0, 0.0, "", ""]))
 
 
 def _add(t: dict, r: dict, v: Verdict, inside: str, owed: float) -> None:
@@ -300,6 +300,7 @@ def _add(t: dict, r: dict, v: Verdict, inside: str, owed: float) -> None:
         c[2] += v.kind == "ask"
         c[3] += owed
         c[4] = c[4] or r["project_name"]
+        c[5] = max(c[5], r["week"])
 
 
 def _public(t: dict) -> dict:
@@ -310,7 +311,7 @@ def _public(t: dict) -> dict:
 
 def _children(t: dict) -> list:
     rows = [dict(key=k, id=slug(k), lines=c[0], short=c[1], ask=c[2], owed=round(c[3], 2),
-                 name=c[4]) for k, c in t["inside"].items()]
+                 name=c[4], last=c[5]) for k, c in t["inside"].items()]
     return sorted(rows, key=lambda x: (-x["owed"], -x["ask"], x["key"]))
 
 

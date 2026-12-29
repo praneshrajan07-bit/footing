@@ -68,6 +68,7 @@ th, td { text-align: left; padding: .6rem .8rem; border-top: 1px solid var(--rul
 thead th { font-size: .88rem; color: var(--soft); border-top: 0; }
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.name { overflow-wrap: anywhere; }
+td.when { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tag { display: inline-block; font-weight: 600; font-size: .94rem; padding: .05rem .5rem; border-radius: 3px; }
 .tag.hold { color: var(--hold); background: var(--hold-bg); }
 .tag.ask { color: var(--ask); background: var(--ask-bg); }

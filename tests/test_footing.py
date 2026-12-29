@@ -102,6 +102,7 @@ class OneLine(unittest.TestCase):
         self.assertEqual(self.verdict(trade="Painter - Brush/Roller/Spray", county="Saratoga", st=38, rate=32.17), "ask title")
         self.assertEqual(self.verdict(trade="Laborer - Line Striping", county="Suffolk", st=16, ot=16, rate=37.27, ot_rate=16.0), "ask slip")
         self.assertEqual(self.verdict(st=40, rate=43.21, week_pay=2100.0), "ask week")
+        self.assertEqual(self.verdict(st=7, rate=43.21, week_pay=2100.0), "short")  # that total is for other work
         self.assertEqual(self.verdict(st=8, ot=16, rate=49.0, ot_rate=49.0), "ask box")
         self.assertEqual(self.verdict(st=48, ot=1, rate=48.19, week="2026-11-14"), "ask holiday")  # Veterans Day
         self.assertEqual(self.verdict(st=48, ot=1, rate=48.19, week="2026-09-26"), "short")  # no holiday

@@ -185,6 +185,7 @@ function sum(i) {
     ["Missing: at least ", money(i.owed)],
     `${rate(t.wage)} is the lowest wage it lists for ${i.apprentice ? "an apprentice in " : ""}this trade in ${place(i)}.` +
       (t.late ? " Overtime is that wage and a half." : ""),
+    i.week_pay > t.least && `The form's total for the week is ${money(i.week_pay)}. With only ${hours(i.st_hours + i.ot_hours)} on this line, it most likely covers other work too.`,
     i.kept_old_rate && "The firm paid this same rate before 1 July 2026, when the State's wages went up.",
     "An innocent reason would be on the form: " + (i.st_rate < t.wage && !i.apprentice ? "an apprentice filed as a journeyworker, " : "") +
       "a wrong trade, address, rate or number of hours. Then correct the form.",
@@ -397,10 +398,11 @@ async function showProject(key) {
       el("button", { type: "button", cls: "quiet", onclick: () => save(`footing-${HIDE ? "project" : key}.csv`, csv(body.items)) }, "Save the lines (CSV)")) : "",
     el("h3", {}, "Firms on this project"),
     el("table", {},
-      el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Firm"), el("th", { scope: "col", cls: "num" }, "Lines"), el("th", { scope: "col" }, "Result"))),
+      el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Firm"), el("th", { scope: "col", cls: "num" }, "Lines"), el("th", { scope: "col" }, "Last week filed"), el("th", { scope: "col" }, "Result"))),
       el("tbody", {}, body.firms.map((f) => el("tr", {},
         el("td", { cls: "name" }, el("a", { href: `#/firm/${f.id}` }, name(f.key))),
         el("td", { cls: "num", "data-label": "Lines" }, count(f.lines)),
+        el("td", { cls: "when", "data-label": "Last week filed" }, day(f.last)),
         el("td", {}, tag(statusOf(of(f))), book[`${key}|${f.key}`] ? el("span", { cls: "note" }, ` ${RESULTS[book[`${key}|${f.key}`].result]}`) : null))))),
     ...flagged.map((f) => {
       const items = of(f);
@@ -548,6 +550,7 @@ function showAbout() {
       el("h3", {}, "What it cannot see"),
       el("ul", {},
         el("li", {}, "Hours that were never filed, or cash that changed hands. It checks what was sworn, not what happened."),
+        el("li", {}, "The latest weeks. Payrolls are due every thirty days, so about half of a week's lines are here after two weeks, and nine in ten after two months. A job shows the last week each firm has filed."),
         el("li", {}, "Benefits paid into a fund, daily overtime within a 40-hour week, and Sunday or holiday rates. Real shortfalls can be larger."),
         el("li", {}, "Weeks before July 2026, and New York City's own projects, which the City publishes separately.")),
       el("h3", {}, "What happens to what you type"),
