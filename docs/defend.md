@@ -1,0 +1,38 @@
+# What to understand well enough to defend alone
+
+If you can answer these without opening the code, you can hold a room of engineers, a contractor, or a lawyer.
+
+**What does the whole thing hang on?**
+One sum. Add up everything the line pays. Work out the least that anyone in that trade may be paid in that county for those hours: the lowest listed wage for the first 40, time and a half of it for the rest. If the first number is smaller, no class, title or benefit plan can make the line lawful. Everything else in the program exists to doubt that answer.
+
+**Why the lowest wage of the whole trade, and not the right one?**
+Because the public record does not say which class a worker is in. Any higher wage would be a guess, and a guess with a firm's name on it is an accusation. The price is that most smaller shortfalls are missed, and we say so.
+
+**Why is "overtime must be 1.5 times the rate" wrong?**
+A contractor may pay benefits in cash inside the hourly rate. Benefits carry no premium. A laborer at $41.26 with $27.62 in cash benefits is paid $68.88, and lawful overtime is 1.5 × 41.26 + 27.62 = $89.51, not $103.32. The simple rule accuses over 80,000 lines that equal the law to the cent.
+
+**How do you know that you read a 2,640-page PDF correctly?**
+Four ways that do not depend on each other. Sworn payrolls match the wages we read to the cent about half the time; move every wage by 37 cents and the match falls to luck. Three examiners read 76 wages by hand; ours was never higher. No entry is used against a firm unless another firm's payroll matches that very entry. And if several firms are low at the same rate, the program blames itself.
+
+**What was your worst mistake?**
+The first version judged each rate by itself. I had set the limit beforehand: if more than 1 in 20 of the lines it called short had a lawful reading, it failed. A blind examiner found 4 in 22. The rule was wrong, not the threshold, so the rule changed. A fresh sample of 30 then had none.
+
+**Then how sure are you now?**
+None of 30 is not zero. It means the true share is very likely below 1 in 10. More blind samples would narrow it. That is why the page says "at least", shows the sum, and names the innocent reason.
+
+**Could an AI not do this?**
+An AI wrote this in a day from two public sources, so the code protects nothing. What cannot be rebuilt later is the memory: the State overwrites its record every day and keeps no history. And reading by hand is slow even for a machine: a strong AI needed 27 minutes for 40 lines. See [proof.md](proof.md) for what happened when another one tried to rebuild the product.
+
+**Does it catch cheats?**
+No. A firm that cheats on purpose files the right number. It catches mistakes, wages that were not raised in July, and carelessness, before they become somebody else's debt.
+
+**Why would a main contractor care about $273?**
+Not for the $273. An underpayment brings an inquiry, 16% interest and a penalty of up to 25%, and in one case the State's hearing officer held three main contractors responsible for shortfalls of $66.68, $255.08, $533.91 and $1,108.29. New York may reduce the penalty for a contractor that reviewed its subcontractors' payrolls ([12 NYCRR 221.1](https://www.law.cornell.edu/regulations/new-york/12-NYCRR-221.1)). The printed page is that review. Whether this is enough to pay for is the question the interviews must answer.
+
+**What would change your mind about the whole project?**
+Four of five contractors who look at their own job, shrug, and do not look at a second one.
+
+**Three technical points an engineer will ask about**
+- *Privacy without a server:* answers sit in 256 files, chosen by a hash of the name, so the host sees which file was read and not which firm.
+- *The seal:* each day's copy is a set of files with a SHA-256 of each, and a hash over all of them and the day before. Changing an old copy breaks every seal after it. It proves nothing to an outsider until a seal is published on the day it is made.
+- *Speed:* 1.48 million lines are read and judged in under a minute with nothing but Python's standard library, because each place, trade and week is worked out once and then looked up.

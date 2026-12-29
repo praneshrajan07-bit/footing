@@ -415,7 +415,7 @@ function showAbout() {
         el("li", {}, "Benefits paid into a fund, daily overtime within a 40-hour week, and Sunday or holiday rates. Real shortfalls can be larger."),
         el("li", {}, "Weeks before July 2026, residential rates, and New York City's own projects, which the City publishes separately.")),
       el("h3", {}, "What happens to what you type"),
-      el("p", {}, "Nothing leaves this browser. The answers come in files that each hold many firms, so even whoever hosts this page cannot tell which one you looked up. There is no account, no cookie, no tracking and no code from anyone else."),
+      el("p", {}, "Nothing leaves this browser. The answers come in files that each hold several firms or many projects, so whoever hosts this page cannot tell which one you looked up. There is no account, no cookie, no tracking and no code from anyone else."),
       el("h3", {}, "Why the main contractor should look"),
       el("p", {}, "If a subcontractor pays too little, the main contractor is ", out(`${SENATE}/LAB/223`, "responsible"),
         " for the wages, the interest and the penalty, whether it knew or not. In one case the State's hearing officer ",

@@ -46,8 +46,7 @@ def _get(url: str, timeout: int = 100) -> bytes:
 
 def fetch(root: Path, say=print) -> Path:
     """Copy today's record into its own folder. Safe to repeat: finished pages are kept."""
-    about = json.loads(_get(f"https://data.ny.gov/api/views/{DATASET}.json"))
-    published = datetime.fromtimestamp(about["rowsUpdatedAt"], timezone.utc)
+    published = _published()
     folder = root / published.strftime("%Y-%m-%d")
     folder.mkdir(parents=True, exist_ok=True)
     count = int(json.loads(_get(f"{API}.json?" + urllib.parse.urlencode(
@@ -68,8 +67,15 @@ def fetch(root: Path, say=print) -> Path:
 
     with ThreadPoolExecutor(6) as pool:
         list(pool.map(page, range(pages)))
+    if _published() != published:  # half of one day and half of the next would look like edits
+        raise SystemExit("The State published a new record while this one was being copied. Run fetch again.")
     seal(folder, published.isoformat(), count)
     return folder
+
+
+def _published() -> datetime:
+    about = json.loads(_get(f"https://data.ny.gov/api/views/{DATASET}.json"))
+    return datetime.fromtimestamp(about["rowsUpdatedAt"], timezone.utc)
 
 
 def seal(folder: Path, published: str, count: int) -> dict:
