@@ -652,6 +652,12 @@ async function route() {
   }
 }
 
+// A printed record must be whole: nothing folded away, nothing left behind a button.
+addEventListener("beforeprint", () => {
+  document.querySelectorAll(".more button").forEach((b) => b.click());
+  document.querySelectorAll("#answer details").forEach((d) => { d.open = true; });
+});
+
 $("masked").hidden = !HIDE;
 document.querySelector(".skip").addEventListener("click", (e) => { e.preventDefault(); answer.focus(); });
 try {
