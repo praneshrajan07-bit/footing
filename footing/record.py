@@ -118,9 +118,13 @@ def read(folder: Path):
 
 
 def project_key(prc: str) -> str:
-    """'2025008043-12' and '2025008043' are the same project; contracts on it carry a suffix."""
-    found = re.match(r"\d{10}", prc)
-    return found.group(0) if found and found.group(0) != "0" * 10 else ""
+    """'2025008043-12' and '2025008043' are the same project; contracts on it carry a suffix.
+
+    A real number is the year and six digits. Some filers type 0000000000 or 1234567891, and
+    putting those together would show strangers as if they worked on one job.
+    """
+    found = re.match(r"20[0-3]\d{7}(?!\d)", prc)
+    return found.group(0) if found else ""
 
 
 def line_url(line: dict) -> str:

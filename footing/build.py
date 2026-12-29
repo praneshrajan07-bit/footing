@@ -1,38 +1,45 @@
 """Judge every line of the State's record and write the answers people look up.
 
-Three protections live here, because they need the whole record and not one line:
+check.py judges a line by itself. The rest of the record knows more, and it is used here only in
+the firm's favour. First, to doubt this program before it doubts a firm:
 
-* A page of the law is used against a firm only if at least one OTHER firm's payroll matches
-  that page to the cent. Then two sources agree on what the page says: this program's reading
-  of it, and a contractor who swore to it.
+* An entry of the law is used against a firm only if at least one OTHER firm's payroll matches
+  that very entry to the cent. Then two sources agree on what it says: this program's reading
+  of the page, and a contractor who swore to it.
 * If three or more firms file the very same rate and it looks too low, the likeliest mistake is
   in this program's reading of the law. Those lines become "unknown". (Round amounts such as
   $25.00 are counted county by county, because unrelated firms do pick those by themselves.)
 * If a third or more of the firms filing a specialty in a county look short, the program is
   more likely wrong about that specialty than all of them are. Those lines become "unknown".
 
-And one more reading needs the firm's own payroll: a rate that is exactly 80% of what the firm
-pays its journeyworkers in the same trade is an apprentice's, whatever the title says.
+Then, to find innocent readings that one line alone cannot show:
+
+* The rate is what this firm, or another firm in the county, files for its apprentices.
+* The rate is exactly 80% (or another common step) of what the firm pays, or paid before this
+  edition of the law, to its journeyworkers in the same trade.
+* More than 40 ordinary hours may be two weeks on one line, unless the same firm filed the week
+  before or after for the same project by itself.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import re
-import shutil
 import sys
 import time
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from . import record
-from .check import COMMON_STEPS, Law, Line, check, family
+from .check import CENT, COMMON_STEPS, FULL_WEEK, Law, Line, Verdict, check, family
 
-KINDS = ("right", "clear", "title", "form", "short", "unknown")
-FLAGGED = ("title", "form", "short")
+KINDS = ("right", "clear", "ask", "short", "unknown")
+FLAGGED = ("ask", "short")
 SAME_RATE_FIRMS = 3
 DOUBTFUL_SHARE = 1 / 3
+NEAR_THE_LAW = 0.9  # last year's journeyworker wage lies this close to this year's, or is none
+WEEK = timedelta(days=7)
 
 
 def load_law(folder: Path) -> tuple[Law, dict]:
@@ -47,85 +54,138 @@ def to_line(r: dict, counties: dict) -> Line:
                 r["st_rate"], r["ot_rate"], r["apprentice"], r["week_pay"])
 
 
+class Known:
+    """What the whole record says about each firm, and about the law."""
+
+    def __init__(self):
+        self.confirmed = defaultdict(set)  # entry of the law -> firms whose pay equals it to the cent
+        self.rates_before = defaultdict(set)  # (firm, trade) -> rates before this edition of the law
+        self.journey_before = defaultdict(set)  # the same, journeyworkers only
+        self.journey_now = defaultdict(set)  # lawful rates of journeyworkers since
+        self.learners = defaultdict(lambda: defaultdict(set))  # (trade, rate) -> firm -> counties
+        self.weeks = defaultdict(set)  # (firm, project) -> weeks filed
+
+    def as_filed(self, r: dict, line: Line, before_law: bool) -> None:
+        who, rate = (r["firm"], family(r["trade"] or "")), round(r["st_rate"], 2)
+        if r["apprentice"]:
+            self.learners[(who[1], rate)][r["firm"]].update(line.counties)
+        if before_law:
+            self.rates_before[who].add(rate)
+            if not r["apprentice"]:
+                self.journey_before[who].add(rate)
+        else:
+            self.weeks[(r["firm"], r["project"])].add(line.week_ending)
+
+    def as_judged(self, r: dict, line: Line, v: Verdict) -> None:
+        if v.kind == "right":
+            self.confirmed[_entry(v.law)].add(r["firm"])
+        if v.kind in ("right", "clear") and not line.apprentice:
+            self.journey_now[(r["firm"], family(r["trade"]))].add(line.straight_rate)
+
+    def may_be_two_weeks(self, r: dict, line: Line) -> bool:
+        near = {line.week_ending - WEEK, line.week_ending + WEEK}
+        return line.straight_hours > FULL_WEEK + CENT and not near & self.weeks[(r["firm"], r["project"])]
+
+    def apprentice_rate(self, r: dict, line: Line, v: Verdict, law: Law) -> str | None:
+        """Words for why this rate is an apprentice's, if the record says so."""
+        if line.straight_hours > FULL_WEEK + CENT or (
+                line.overtime_hours and line.overtime_rate < 1.5 * line.straight_rate - 0.02):
+            return None  # unlawful for an apprentice too
+        who, rate = (r["firm"], family(r["trade"])), round(line.straight_rate, 2)
+        firms = self.learners.get((who[1], rate), {})
+        if r["firm"] in firms:
+            return "what this firm files for its own apprentices on other lines"
+        others = [f for f, where in firms.items() if where & set(line.counties)]
+        if others and not _round(rate):
+            return f"what {len(others)} other firm{'s file' if len(others) > 1 else ' files'} in this county for apprentices in this trade"
+        near = {x for x in self.journey_before[who] if x >= NEAR_THE_LAW * v.lowest["rate"]}
+        for rates, when in ((self.journey_now[who], "pays its journeyworkers"),
+                            (near, f"paid its journeyworkers before {law.starts:%B %Y}")):
+            for full in sorted(rates):
+                for step in COMMON_STEPS:
+                    if abs(rate - full * step / 100) < CENT:
+                        return f"{step}% of the ${full:.2f} this firm {when}, an apprentice's share"
+        return None
+
+
 def judge(rows, law: Law, counties: dict):
-    """Verdict for every line. Returns [(row, verdict)] and what the record says about the law."""
-    judged, too_early = [], 0
-    earlier_rates = defaultdict(set)  # what each firm paid before this edition of the law
-    matches = defaultdict(set)  # page of the law -> firms whose pay equals it to the cent
-    same_rate = defaultdict(set)
-    own_rates = defaultdict(set)  # what each firm pays journeyworkers, lawfully, in each trade
+    """Verdict for every line in force. Returns [(row, verdict, same rate as before)], and how many
+    lines are older than this edition of the law."""
+    known, judged, too_early = Known(), [], 0
     starts = law.starts.isoformat()
     for r in rows:
+        line = to_line(r, counties)
+        known.as_filed(r, line, before_law=r["week"] < starts)
         if r["week"] < starts:
             too_early += 1
-            earlier_rates[(r["firm"], family(r["trade"] or ""))].add(round(r["st_rate"], 2))
             continue
-        line = to_line(r, counties)
+        r["counties"] = line.counties
         v = check(line, law)
-        if v.kind == "right":
-            matches[(v.law["county"], v.law["title"], v.law["page"])].add(r["firm"])
-        elif v.kind == "short":
-            same_rate[_rate_key(line, v)].add(r["firm"])
-        if v.kind in ("right", "clear") and not line.apprentice:
-            own_rates[(r["firm"], family(r["trade"]))].add(line.straight_rate)
+        known.as_judged(r, line, v)
         judged.append((r, line, v))
 
-    filing, looking_short = defaultdict(set), defaultdict(set)
+    judged = [(r, line, _in_the_record(r, line, v, known, law) if v.kind in FLAGGED else v) for r, line, v in judged]
+    same_rate, looks_short, filing = defaultdict(set), defaultdict(set), defaultdict(set)
     for r, line, v in judged:
         filing[(line.trade, line.counties)].add(r["firm"])
-        if v.kind == "short" and v.findings[0]["rule"] == "BASE":
-            looking_short[(line.trade, line.counties)].add(r["firm"])
-    doubtful = {k for k, firms in looking_short.items()
-                if len(firms) >= 2 and len(firms) >= DOUBTFUL_SHARE * len(filing[k])}
-
-    pages = defaultdict(set)  # (county, trade family) -> firms confirming any page of it
-    for (county, title, _), firms in matches.items():
-        pages[(county, title)] |= firms
+        if v.kind == "short":
+            same_rate[_rate_key(line, v)].add(r["firm"])
+            looks_short[(line.trade, line.counties)].add(r["firm"])
     out = []
     for r, line, v in judged:
-        if v.kind in FLAGGED:
-            confirmed = pages[(v.law["county"], v.law["title"])] - {r["firm"]}
-            v.law["confirmed_by"] = len(confirmed)
-            if not confirmed:
-                v = _withdraw(v, "no other firm's payroll confirms this program's reading of that page")
-            elif v.kind == "short" and len(same_rate[_rate_key(line, v)]) >= SAME_RATE_FIRMS:
-                v = _withdraw(v, "several firms file exactly this rate, so this program may have missed a wage")
-            elif v.kind == "short" and v.findings[0]["rule"] == "BASE" and (line.trade, line.counties) in doubtful:
-                v = _withdraw(v, "a third or more of the firms filing this specialty here look short, so this program may be wrong about it")
-            elif v.kind == "short" and not line.apprentice:
-                step = _own_step(line, own_rates[(r["firm"], family(r["trade"]))])
-                if step:
-                    v = type(v)("title", "own scale", findings=v.findings,
-                                law=dict(v.law, label=step, rate=line.straight_rate))
-        since = v.kind == "short" and any(f["rule"] == "BASE" for f in v.findings) and (
-            round(r["st_rate"], 2) in earlier_rates[(r["firm"], family(r["trade"]))])
-        out.append((r, v, since))
+        if v.kind == "short":
+            here = (line.trade, line.counties)
+            if len(same_rate[_rate_key(line, v)]) >= SAME_RATE_FIRMS:
+                v = Verdict("unknown", "several firms file exactly this rate, so this program may have missed a wage")
+            elif 2 <= len(looks_short[here]) >= DOUBTFUL_SHARE * len(filing[here]):
+                v = Verdict("unknown", "a third or more of the firms filing this specialty here look short, so this program may be wrong about it")
+        kept = v.kind == "short" and line.straight_rate < v.lowest["rate"] - CENT and (
+            round(r["st_rate"], 2) in known.rates_before[(r["firm"], family(r["trade"]))])
+        out.append((r, v, kept))
     return out, too_early
 
 
-def _own_step(line: Line, journey_rates: set) -> str | None:
-    """'80% of the $54.23 this firm pays its journeyworkers', if that is what the rate is."""
-    if line.overtime_hours and line.overtime_rate < 1.5 * line.straight_rate - 0.02:
-        return None
-    for rate in sorted(journey_rates):
-        for step in COMMON_STEPS:
-            if abs(line.straight_rate - rate * step / 100) < 0.011:
-                return f"{step}% of the ${rate:.2f} this firm pays its journeyworkers"
-    return None
+def _in_the_record(r: dict, line: Line, v: Verdict, known: Known, law: Law) -> Verdict:
+    """Look at a flagged line again, with what the rest of the record knows."""
+    if known.may_be_two_weeks(r, line):
+        two = check(line, law, weeks=2)
+        v = two if two.kind in FLAGGED else Verdict("ask", "forty", doubts=v.doubts, law=v.lowest, lowest=v.lowest)
+    if v.kind == "short" and not line.apprentice and line.straight_rate < v.lowest["rate"] - CENT:
+        label = known.apprentice_rate(r, line, v, law)
+        if label:
+            v = Verdict("ask", "title", doubts=v.doubts, lowest=v.lowest, law=dict(v.law, label=label, rate=line.straight_rate))
+    for entry in (v.law, v.lowest):
+        others = known.confirmed[_entry(entry)] - {r["firm"]}
+        entry["confirmed_by"] = len(others)
+        if not others:
+            return Verdict("unknown", "no other firm's payroll confirms this program's reading of that page")
+    return v
 
 
-def _rate_key(line: Line, v) -> tuple:
-    rule = v.findings[0]["rule"]
-    if rule == "FORTY":
-        return ("forty", id(v))
-    amount = line.straight_rate if rule == "BASE" else line.overtime_rate - line.straight_rate
-    amount = round(amount, 2)
-    round_sum = abs(amount * 2 - round(amount * 2)) < 0.001
-    return rule, family(line.trade), amount, line.counties if round_sum else "anywhere"
+def _entry(law: dict) -> tuple:
+    return law["county"], law["title"], law["page"]
 
 
-def _withdraw(v, why: str):
-    return type(v)("unknown", why)
+def _round(rate: float) -> bool:
+    return abs(rate * 2 - round(rate * 2)) < 0.001
+
+
+def _rate_key(line: Line, v: Verdict) -> tuple:
+    """Lines that would all be wrong together if this program had misread one wage."""
+    low = line.straight_rate < v.lowest["rate"] - CENT and line.straight_hours > 0
+    if not low and not line.overtime_hours:
+        return ("hours", id(v))
+    rate = round(line.straight_rate if low else line.overtime_rate, 2)
+    return low, family(line.trade), rate, line.counties if _round(rate) else "anywhere"
+
+
+def shard(key: str) -> str:
+    """Answers are kept in 256 groups, so a web host sees which group was read, not which firm.
+    The page computes the same number (FNV-1a)."""
+    h = 2166136261
+    for byte in key.encode():
+        h = ((h ^ byte) * 16777619) & 0xFFFFFFFF
+    return f"{(h ^ (h >> 16)) & 0xFF:02x}"
 
 
 def slug(name: str) -> str:
@@ -133,28 +193,33 @@ def slug(name: str) -> str:
     return f"{plain}-{hashlib.sha256(name.lower().encode()).hexdigest()[:6]}"
 
 
-def item(r: dict, v, since: bool, workers: int) -> dict:
+def item(r: dict, v: Verdict, kept: bool, workers: int) -> dict:
+    def tidy(d: dict) -> dict:
+        return {k: (round(x, 4) if isinstance(x, float) else x) for k, x in d.items()}
+
+    def entry(d: dict) -> dict:
+        return {k: d[k] for k in ("county", "title", "label", "rate", "page", "confirmed_by")}
+
     return dict(
-        kind=v.kind, firm=r["firm"], project=r["project"], project_name=r["project_name"], week=r["week"],
-        trade=r["trade"], apprentice=r["apprentice"], workers=workers,
+        kind=v.kind, why=v.why, firm=r["firm"], project=r["project"], project_name=r["project_name"], week=r["week"],
+        trade=r["trade"], apprentice=r["apprentice"], counties=list(r["counties"]), workers=workers,
         st_hours=r["st_hours"], ot_hours=r["ot_hours"], st_rate=r["st_rate"], ot_rate=r["ot_rate"],
-        week_pay=r["week_pay"], owed=round(v.owed, 2), owed_least=round(v.owed_whatever_the_title, 2),
-        findings=[{k: (round(x, 4) if isinstance(x, float) else x) for k, x in f.items()} for f in v.findings],
-        law={k: v.law[k] for k in ("county", "title", "label", "rate", "page", "confirmed_by")},
-        same_as_before=since, source=record.line_url(r),
+        week_pay=r["week_pay"], owed=round(v.owed, 2),
+        if_not=round(sum(d["owed"] for d in v.doubts), 2),  # ask: missing if no innocent reading is true
+        total=tidy(v.total) if v.total else None, law=entry(v.law), lowest=entry(v.lowest),
+        kept_old_rate=kept, source=record.line_url(r),
     )
 
 
 def write(judged, too_early: int, law: Law, seal: dict, out: Path) -> dict:
-    if out.exists():
-        shutil.rmtree(out)
-    (out / "firm").mkdir(parents=True)
-    (out / "project").mkdir()
+    # The files have fixed names, so each build writes over the last one and removes nothing.
+    (out / "firm").mkdir(parents=True, exist_ok=True)
+    (out / "project").mkdir(exist_ok=True)
 
     firms, projects = defaultdict(lambda: _tally()), defaultdict(lambda: _tally())
     total, reasons = Counter(), Counter()
     groups: dict[tuple, list] = {}
-    for r, v, since in judged:
+    for r, v, kept in judged:
         total[v.kind] += 1
         if v.kind == "unknown":
             reasons[v.why] += 1
@@ -165,34 +230,38 @@ def write(judged, too_early: int, law: Law, seal: dict, out: Path) -> dict:
         if v.kind in FLAGGED:
             same = (r["firm"], r["project"], r["week"], r["trade"], r["st_rate"], r["ot_rate"],
                     r["st_hours"], r["ot_hours"], r["week_pay"], v.kind)
-            groups.setdefault(same, [r, v, since, 0])[3] += 1
+            groups.setdefault(same, [r, v, kept, 0])[3] += 1
 
     by_firm, by_project = defaultdict(list), defaultdict(list)
-    for r, v, since, workers in groups.values():
-        i = item(r, v, since, workers)
+    for r, v, kept, workers in groups.values():
+        i = item(r, v, kept, workers)
         by_firm[r["firm"]].append(i)
         key = record.project_key(r["project"])
         if key:
             by_project[key].append(i)
 
     def order(items):
-        return sorted(items, key=lambda i: (FLAGGED[::-1].index(i["kind"]), -i["owed"], i["week"]))
+        return sorted(items, key=lambda i: (i["kind"] != "short", -i["owed"], -i["if_not"], i["week"]))
 
     names, jobs = [], []
+    groups_of = {"firm": defaultdict(dict), "project": defaultdict(dict)}
     for name, t in sorted(firms.items(), key=lambda kv: kv[0].lower()):
-        body = dict(firm=name, **_public(t), projects=_children(t, projects, None), items=order(by_firm[name]))
-        _dump(out / "firm" / f"{slug(name)}.json", body)
-        names.append([name, slug(name), t["lines"], t["kinds"]["short"], t["kinds"]["title"] + t["kinds"]["form"]])
+        body = dict(firm=name, **_public(t), projects=_children(t), items=order(by_firm[name]))
+        groups_of["firm"][shard(slug(name))][slug(name)] = body
+        names.append([name, slug(name), t["lines"], t["kinds"]["short"], t["kinds"]["ask"]])
     for key, t in sorted(projects.items()):
         body = dict(project=key, name=t["name"], agency=t["agency"], **_public(t),
-                    firms=_children(t, firms, by_project[key]), items=order(by_project[key]))
-        _dump(out / "project" / f"{key}.json", body)
+                    firms=_children(t), items=order(by_project[key]))
+        groups_of["project"][shard(key)][key] = body
         jobs.append([key, t["name"][:90], len(t["inside"]), t["lines"], t["kinds"]["short"]])
+    for kind, parts in groups_of.items():
+        for part in (f"{n:02x}" for n in range(256)):
+            _dump(out / kind / f"{part}.json", parts.get(part, {}))
     _dump(out / "firms.json", names)
     _dump(out / "projects.json", jobs)
 
     shorts = [(r, v) for r, v, _ in judged if v.kind == "short"]
-    rules = Counter(f["rule"] for _, v in shorts for f in v.findings)
+    asked = Counter(v.why for _, v, _ in judged if v.kind == "ask")
     stats = dict(
         published=seal["published"], fingerprint=seal["fingerprint"], judged_on=date.today().isoformat(),
         law=dict(published=law.data["published"], source=law.data["source"], sha256=law.data["source_sha256"],
@@ -200,27 +269,27 @@ def write(judged, too_early: int, law: Law, seal: dict, out: Path) -> dict:
         lines_in_record=len(judged) + too_early, lines_before_law=too_early, lines_judged=len(judged),
         firms=len(firms), projects=len(projects), kinds={k: total[k] for k in KINDS},
         firms_short=sum(1 for t in firms.values() if t["kinds"]["short"]),
-        firms_to_fix=sum(1 for t in firms.values() if t["kinds"]["title"] + t["kinds"]["form"]),
+        firms_ask=sum(1 for t in firms.values() if t["kinds"]["ask"]),
         owed=round(sum(v.owed for _, v in shorts), 2),
-        owed_least=round(sum(v.owed_whatever_the_title for _, v in shorts), 2),
-        lines_owed_least=sum(1 for _, v in shorts if v.owed_whatever_the_title > 0.005),
-        rules=dict(rules), unknown=dict(reasons.most_common()),
-        same_as_before=sum(1 for _, v, s in judged if s),
+        asked=dict(asked.most_common()), unknown=dict(reasons.most_common()),
+        kept_old_rate=dict(lines=sum(1 for *_, k in judged if k), firms=len({r["firm"] for r, _, k in judged if k}),
+                           owed=round(sum(v.owed for _, v, k in judged if k), 2)),
     )
     _dump(out / "stats.json", stats)
     return stats
 
 
 def _tally() -> dict:
-    return dict(lines=0, kinds=Counter(), owed=0.0, owed_least=0.0, name="", agency="",
-                first="9999", last="", inside=defaultdict(lambda: [0, 0, 0, 0.0, 0.0, ""]))
+    return dict(lines=0, kinds=Counter(), unsure=Counter(), owed=0.0, name="", agency="",
+                first="9999", last="", inside=defaultdict(lambda: [0, 0, 0, 0.0, ""]))
 
 
 def _add(t: dict, r: dict, v, inside: str) -> None:
     t["lines"] += 1
     t["kinds"][v.kind] += 1
+    if v.kind == "unknown":
+        t["unsure"][v.why] += 1
     t["owed"] += v.owed
-    t["owed_least"] += v.owed_whatever_the_title
     t["first"], t["last"] = min(t["first"], r["week"]), max(t["last"], r["week"])
     t["name"] = t["name"] or r["project_name"]
     t["agency"] = t["agency"] or r["agency"]
@@ -228,21 +297,26 @@ def _add(t: dict, r: dict, v, inside: str) -> None:
         c = t["inside"][inside]
         c[0] += 1
         c[1] += v.kind == "short"
-        c[2] += v.kind in ("title", "form")
+        c[2] += v.kind == "ask"
         c[3] += v.owed
-        c[4] += v.owed_whatever_the_title
-        c[5] = c[5] or r["project_name"]
+        c[4] = c[4] or r["project_name"]
 
 
 def _public(t: dict) -> dict:
-    return dict(lines=t["lines"], kinds={k: t["kinds"][k] for k in KINDS}, owed=round(t["owed"], 2),
-                owed_least=round(t["owed_least"], 2), first=t["first"], last=t["last"])
+    return dict(lines=t["lines"], kinds={k: t["kinds"][k] for k in KINDS},
+                unsure=dict(t["unsure"].most_common()), owed=round(t["owed"], 2),
+                first=t["first"], last=t["last"])
 
 
-def _children(t: dict, _all, _items) -> list:
-    rows = [dict(key=k, id=slug(k), lines=c[0], short=c[1], fix=c[2], owed=round(c[3], 2),
-                 owed_least=round(c[4], 2), name=c[5]) for k, c in t["inside"].items()]
-    return sorted(rows, key=lambda x: (-x["owed"], -x["fix"], x["key"]))
+def _children(t: dict) -> list:
+    rows = [dict(key=k, id=slug(k), lines=c[0], short=c[1], ask=c[2], owed=round(c[3], 2),
+                 name=c[4]) for k, c in t["inside"].items()]
+    return sorted(rows, key=lambda x: (-x["owed"], -x["ask"], x["key"]))
+
+
+def answer(built: Path, kind: str, key: str) -> dict | None:
+    path = built / kind / f"{shard(key)}.json"
+    return json.loads(path.read_text(encoding="utf-8")).get(key) if path.exists() else None
 
 
 def _dump(path: Path, body) -> None:

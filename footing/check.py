@@ -1,37 +1,37 @@
 """Judge one payroll line against the law, giving the contractor the benefit of every doubt.
 
-A line says: this worker, in this week, on this project, worked so many hours at straight
-time and so many at overtime, at these two hourly rates. The public record does not say which
-group within a trade the worker belongs to, or how much of the rate is benefits paid in cash.
-So the question asked here is not "is this right?" but the one that can be answered:
+A line says: this worker, in this week, on this project, worked so many hours at the ordinary
+rate and so many at the overtime rate. The public record does not say which group within a
+trade the worker belongs to, or how much of a rate is benefits paid in cash. So the question
+asked here is not "is this right?" but one that can be answered:
 
-    Is there ANY lawful way to read this line?
+    Is everything this line pays less than the least that anyone in this trade may be paid
+    here for these hours?
 
-Three facts of New York law make the answer "no" for some lines, whatever is unknown:
+The least is the lowest wage the State lists for the whole trade in that county, for the first
+40 hours of a week, and time and a half of it for every other hour. All the money on the line
+counts towards it, whatever it is called. When even the sum is too small, no other class,
+benefit plan or label can make it lawful. Such a line is "short", and `owed` is what is missing.
 
-  BASE      A worker's hourly rate may not be below the lowest wage the State lists for the
-            trade in that county. Benefits are owed on top and cannot stand in for wages.
-  PREMIUM   Every overtime code in the schedule is time and a half or more. Benefits paid in
-            cash carry no premium, and a few trades exclude part of the wage. So the overtime
-            rate must exceed the straight-time rate by at least half of the lowest wage that
-            carries the premium.
-  FORTY     More than eight hours a day or five days a week is overtime. So no week can hold
-            more than 40 hours at straight time.
+Many more lines pay enough in total but break a rule on their face: a rate below every listed
+wage, overtime without its half on top, more than 40 hours at the ordinary rate. And many short
+ones have an innocent reading that their own numbers support. Those are questions to put to the
+firm, not findings. Such a line is "ask", and `why` says which question:
 
-Other readings can still clear a line that breaks one of these rules, and they are common:
+    title        the rate is an apprentice's, but the form says journeyworker
+    county       the rate is exactly the wage listed for this trade in another county
+    residential  the rate is exactly the wage listed for residential work
+    trade        the rate is exactly the wage listed for another trade in the same county
+    benefits     the overtime rate is time and a half of a wage, without the cash benefits
+    overtime     the overtime rate does not show the half on top, though the total is enough
+    forty        more than 40 hours at the ordinary rate, though the total is enough
+    rate         a rate below every listed wage, though the total is enough
+    week         the form's total pay for the week covers what the line's rates do not
+    box          no more than 40 hours in all, so the "overtime" may be ordinary time
+    holiday      the hours above 40 may be a paid holiday in that week
 
-  title     The rate equals a registered apprentice's wage to the cent, but the filing says
-            journeyworker. Most likely the title on the form is wrong, not the pay.
-  form      Something on the form is wrong or missing, but the pay may be right:
-            county    the rate is the listed wage for the same trade in another county, so
-                      either the project's address or the wage is wrong;
-            benefits  the overtime rate is time and a half of a lawful wage, with the cash
-                      benefits left out;
-            week      the week's total pay covers the lawful minimum for these hours.
-
-So the verdict is one of: "right" (equal to the law to the cent), "clear" (nothing on its face
-is below the law), "title", "form", "short" (no lawful reading; `owed` is the least that is
-missing) and "unknown" (the public record or this program cannot decide, and why).
+The other verdicts: "right" (equal to the law to the cent), "clear" (nothing below the law on
+its face) and "unknown" (the public record or this program cannot decide, and why).
 """
 from __future__ import annotations
 
@@ -39,11 +39,15 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from math import floor
 
 CENT = 0.011  # filings round half-cents either way
 STATE_MINIMUM_WAGE = 16.00  # upstate, 2026: nobody's base wage can be lower
 LOWEST_PLAUSIBLE_RATE, HIGHEST_PLAUSIBLE_RATE = 10.0, 300.0  # outside these, a typing slip
+FULL_WEEK = 40
 MOST_HOURS_IN_A_WEEK = 112  # sixteen hours a day, seven days
+TOO_LITTLE_TO_RAISE = 1.00  # a week's difference under a dollar is rounding, not a claim
+JUST_ABOVE = 1.005  # an apprentice paid up to half a percent more than a printed step
 
 # The portal's trade names on the left, the schedule's on the right. Each family is wide on
 # purpose: a filer who picked a neighbouring label is judged by the lowest wage of them all.
@@ -68,7 +72,6 @@ FAMILIES = [
     (r"^Boiler ?Maker", r"^Boilermaker"),
 ]
 
-
 # Work that more than one trade does. A specialty is also judged by the other trade's wages.
 SHARED_WORK = [
     (r"Line Strip|Thermoplastic|Linerman", r"^(Laborer|Painter)"),
@@ -82,7 +85,7 @@ COMMON_STEPS = (40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95)
 def law_titles(trade: str) -> str | None:
     """A pattern for every trade in the schedule whose wages may lawfully apply to this work."""
     if "Residential" in trade:
-        return None  # the residential schedule is a separate document
+        return None  # judged only on request: the residential pages are a schedule of their own
     found = [law for portal, law in FAMILIES if re.match(portal, trade)][:1]
     found += [law for words, law in SHARED_WORK if re.search(words, trade)] if found else []
     return "|".join(f"(?:{p})" for p in found) or None
@@ -108,12 +111,13 @@ class Line:
 
 @dataclass
 class Verdict:
-    kind: str  # right | clear | title | form | short | unknown
+    kind: str  # right | clear | ask | short | unknown
     why: str = ""
-    owed: float = 0.0  # the least that is missing if the form means what it says
-    owed_whatever_the_title: float = 0.0  # the least that is missing even for the newest apprentice
-    findings: list[dict] = field(default_factory=list)
-    law: dict | None = None  # the wage relied on: county, trade title, group, rate, page
+    owed: float = 0.0  # short: the least that is missing if the form means what it says
+    total: dict | None = None  # short: the sum, with every number a reader needs to repeat it
+    doubts: list[dict] = field(default_factory=list)  # ask: the rules it breaks on its face
+    law: dict | None = None  # the entry relied on: county, trade title, label, rate, page
+    lowest: dict | None = None  # the lowest wage of the trade there, which sets the least
 
 
 class Law:
@@ -125,18 +129,20 @@ class Law:
         self._changes = sorted({w["from"] for es in data["counties"].values() for e in es for w in e["wages"]})
         self._pattern: dict = {}
         self._place: dict = {}
-        self._elsewhere: dict = {}
+        self._listed: dict | None = None
 
     def in_force(self, week_ending: date) -> bool:
         """True when the whole seven-day week lies inside this edition of the schedule."""
         return self.starts <= week_ending - timedelta(days=6) and week_ending <= self.ends
 
-    def place(self, trade: str, counties: tuple[str, ...], week_ending: date) -> "Place":
-        """All the State lists for this family of trades where the work was done, in that week."""
+    def pattern(self, trade: str) -> str | None:
         if trade not in self._pattern:
             self._pattern[trade] = law_titles(trade)
-        pattern = self._pattern[trade]
-        on = week_ending.isoformat()
+        return self._pattern[trade]
+
+    def place(self, trade: str, counties: tuple[str, ...], week_ending: date) -> "Place":
+        """All the State lists for this family of trades where the work was done, in that week."""
+        pattern, on = self.pattern(trade), week_ending.isoformat()
         on = max((d for d in self._changes if d <= on), default=on)
         key = (pattern, counties, on)
         if key not in self._place:
@@ -145,33 +151,49 @@ class Law:
                  if pattern and "Residential" not in e["title"] and re.match(pattern, e["title"])], on)
         return self._place[key]
 
-
-    def elsewhere(self, line: Line) -> dict | None:
-        """A county where this rate is exactly the listed wage for the same trade."""
-        pattern, on = law_titles(line.trade), line.week_ending.isoformat()
-        if pattern not in self._elsewhere:
-            index = defaultdict(list)
+    def _amounts(self) -> dict:
+        """Every wage in the State's schedule by its amount in cents."""
+        if self._listed is None:
+            self._listed = defaultdict(list)
             for county, entries in self.data["counties"].items():
                 for e in entries:
-                    if "Residential" not in e["title"] and re.match(pattern, e["title"]):
-                        for w in e["wages"]:
-                            index[round(100 * w["rate"])].append(
-                                dict(county=county, title=e["title"], page=e["page"], label=w["label"],
-                                     rate=w["rate"], since=w["from"], outside=e["outside_premium"]))
-            self._elsewhere[pattern] = index
-        cents = round(100 * line.straight_rate)
+                    source = dict(county=county, title=e["title"], page=e["page"])
+                    for w in e["wages"]:
+                        self._listed[round(100 * w["rate"])].append(
+                            dict(source, label=w["label"], rate=w["rate"], since=w["from"], learner=False,
+                                 outside=e["outside_premium"]))
+                    for d in e["apprentice_dollars"]:
+                        self._listed[round(100 * d)].append(dict(source, label="", rate=d, since="", learner=True, outside=0.0))
+        return self._listed
+
+    def elsewhere(self, line: Line) -> tuple[str, dict] | None:
+        """Another entry of the schedule whose wage is exactly this rate, and what it would mean."""
+        pattern, on, cents = self.pattern(line.trade), line.week_ending.isoformat(), round(100 * line.straight_rate)
+        found = {}
         for near in (cents, cents - 1, cents + 1):
-            for w in self._elsewhere[pattern].get(near, ()):
-                if w["since"] <= on and w["county"] not in line.counties:
-                    due = 1.5 * w["rate"] - 0.5 * w["outside"]
-                    if line.overtime_hours == 0 or line.overtime_rate >= due - 2 * CENT:
-                        return w
-        return None
+            for w in self._amounts().get(near, ()):
+                if w["since"] > on:
+                    continue
+                if line.overtime_hours and line.overtime_rate < 1.5 * w["rate"] - 0.5 * w["outside"] - 2 * CENT:
+                    continue
+                same_trade, here = re.match(pattern, w["title"]), w["county"] in line.counties
+                home = "Residential" in w["title"]
+                if w["learner"]:
+                    if same_trade and not home and not here:
+                        found.setdefault("title", dict(
+                            w, label=f"a step of the State's apprentice scale for this trade in {w['county']} County"))
+                elif same_trade and home and here:
+                    found.setdefault("residential", w)
+                elif same_trade and not home and not here:
+                    found.setdefault("county", w)
+                elif not same_trade and not home and here and near == cents:
+                    found.setdefault("trade", w)
+        return next(((why, found[why]) for why in ("county", "residential", "trade", "title") if why in found), None)
 
 
 class Place:
     def __init__(self, entries: list[tuple[str, dict]], on: str):
-        self.wages, self.learners = [], []
+        self.wages, self.learners, self.steps = [], [], []
         self.printed = {round(100 * a) for _, e in entries for a in e["printed"]}
         self.most_cash = max((b["rate"] for _, e in entries for b in e["benefits"]), default=0.0)
         percents = sorted({p for _, e in entries for p in e["apprentice_percents"]})
@@ -182,8 +204,9 @@ class Place:
             for w in now:
                 self.wages.append(dict(source, label=w["label"], rate=w["rate"], cash=cash,
                                        outside=e["outside_premium"]))
-            scale = [(d, "a step of the apprentice scale") for d in e["apprentice_dollars"]]
-            scale += [(round(w["rate"] * p / 100, 2), f"{p:g}% of ${w['rate']:.2f}")
+            scale = [(d, "a step of the State's apprentice scale for this trade") for d in e["apprentice_dollars"]]
+            self.steps += [dict(source, rate=d) for d in e["apprentice_dollars"] if d >= STATE_MINIMUM_WAGE]
+            scale += [(round(w["rate"] * p / 100, 2), f"{p:g}% of the listed wage of ${w['rate']:.2f}, an apprentice's share")
                       for w in now for p in sorted({*percents, *COMMON_STEPS})]
             extras = sorted(set(cash) | set(e["apprentice_dollars"]))
             self.learners += [dict(source, label=how, rate=rate, cash=extras)
@@ -192,6 +215,7 @@ class Place:
         self.all_read = all(e["wages"] for _, e in entries)
         if self.wages:
             self.lowest = min(self.wages, key=lambda w: w["rate"])
+            self.lowest_overtime = min(1.5 * w["rate"] - 0.5 * w["outside"] for w in self.wages)
             self.premium_base = min(w["rate"] - w["outside"] for w in self.wages)
             self.learner_floor = max(STATE_MINIMUM_WAGE, min(
                 [w["rate"] * p / 100 for w in self.wages for p in percents or [100 * STATE_MINIMUM_WAGE / w["rate"]]]
@@ -211,10 +235,6 @@ class Place:
             w = self._bare_overtime.get(near)
             if w and w["rate"] + CENT < line.straight_rate <= w["rate"] + self.most_cash + CENT:
                 return w
-        implied = line.overtime_rate / 1.5
-        if (line.overtime_rate > line.straight_rate + CENT and implied >= self.lowest["rate"]
-                and line.straight_rate - implied <= self.most_cash):
-            return dict(self.lowest, times=1.5)
         return None
 
     def exactly(self, line: Line) -> dict | None:
@@ -244,10 +264,15 @@ class Place:
             w = near(base)
             if w and any(abs(st - base - c) < 0.031 for c in w["cash"]):
                 return dict(w, cash_benefits=round(st - w["rate"], 2))
+        step = max((s for s in self.steps if s["rate"] <= st <= s["rate"] * JUST_ABOVE),
+                   key=lambda s: s["rate"], default=None)
+        if step:
+            return dict(step, label=f"just above ${step['rate']:.2f}, a step of the State's apprentice scale for this trade")
         return None
 
 
-def check(line: Line, law: Law) -> Verdict:
+def check(line: Line, law: Law, weeks: int = 1) -> Verdict:
+    """The verdict on one line. `weeks` is how many weeks it may cover (build.py knows)."""
     if not law.in_force(line.week_ending):
         return Verdict("unknown", "this edition of the wage schedule does not cover that week")
     if not line.trade:
@@ -267,56 +292,113 @@ def check(line: Line, law: Law) -> Verdict:
         return Verdict("unknown", "a page of the schedule for that trade could not be read")
 
     if line.apprentice:
-        base = premium_base = place.learner_floor
+        wage, overtime, premium_base = place.learner_floor, 1.5 * place.learner_floor, place.learner_floor
+        lowest = dict(place.lowest, rate=wage, label="the lowest apprentice's wage")
     else:
-        base, premium_base = place.lowest["rate"], place.premium_base
-    findings = _below(line, base, premium_base)
-    if not findings:
+        wage, overtime, premium_base = place.lowest["rate"], place.lowest_overtime, place.premium_base
+        lowest = place.lowest
+    doubts = _doubts(line, wage, premium_base, weeks)
+    if sum(d["owed"] for d in doubts) < TOO_LITTLE_TO_RAISE:
         match = None if line.apprentice else place.exactly(line)
-        return Verdict("right", law=match) if match else Verdict("clear", law=place.lowest)
+        return Verdict("right", law=match) if match else Verdict("clear", law=lowest)
+    found = dict(doubts=doubts, lowest=lowest)
 
     if not line.apprentice:
         learner = place.learner(line.straight_rate, line.overtime_rate if line.overtime_hours else 0)
-        if learner and not _below(line, learner["rate"], learner["rate"] - learner.get("outside", 0)):
-            return Verdict("title", findings=findings, law=learner)
-    if not line.apprentice and findings[0]["rule"] == "BASE" and line.straight_hours <= 40:
-        if round(100 * line.straight_rate) in place.printed:
-            return Verdict("unknown", "the State prints this amount for the trade, and this program cannot tell what for")
-        other = law.elsewhere(line)
-        if other:
-            return Verdict("form", "county", findings=findings, law=other)
-    if [f["rule"] for f in findings] == ["PREMIUM"] and not line.apprentice:
-        bare = place.overtime_without_benefits(line)
-        if bare:
-            return Verdict("form", "benefits", findings=findings, law=bare)
-    if line.week_pay >= _least_lawful_pay(line, base, premium_base) - 0.5:
-        return Verdict("form", "week", findings=findings, law=place.lowest)
-    owed = sum(f["owed"] for f in findings)
-    kindest = _below(line, STATE_MINIMUM_WAGE, STATE_MINIMUM_WAGE)
-    return Verdict("short", owed=owed, findings=findings, law=place.lowest,
-                   owed_whatever_the_title=min(owed, sum(f["owed"] for f in kindest)))
+        if learner and _lawful_at(line, learner["rate"], weeks):
+            return Verdict("ask", "title", law=learner, **found)
+        if doubts[0]["rule"] == "BASE":
+            if round(100 * line.straight_rate) in place.printed:
+                return Verdict("unknown", "the State prints this amount for the trade, and this program cannot tell what for")
+            other = law.elsewhere(line)
+            if other and _lawful_at(line, other[1]["rate"], weeks):
+                return Verdict("ask", other[0], law=other[1], **found)
+
+    total = add_up(line, wage, overtime, weeks)
+    if total["missing"] < TOO_LITTLE_TO_RAISE:
+        bare = None if line.apprentice else place.overtime_without_benefits(line)
+        if doubts[0]["rule"] == "PREMIUM" and bare:
+            return Verdict("ask", "benefits", law=bare, **found)
+        return Verdict("ask", {"BASE": "rate", "PREMIUM": "overtime", "FORTY": "forty"}[doubts[0]["rule"]], law=lowest, **found)
+    why = _innocent(line, wage, overtime, total, weeks)
+    if why:
+        return Verdict("ask", why, law=lowest, total=total, **found)
+    return Verdict("short", owed=total["missing"], law=lowest, total=total, **found)
 
 
-def _below(line: Line, base: float, premium_base: float) -> list[dict]:
-    """The rules this line breaks if the worker's lawful base wage is only `base`."""
+def add_up(line: Line, wage: float, overtime: float, weeks: int = 1) -> dict:
+    """What the line pays, and the least it may pay if these are the lowest lawful rates."""
+    late = max(0.0, line.straight_hours - FULL_WEEK * weeks)
+    ordinary = line.straight_hours - late
+    late += line.overtime_hours
+    paid = line.straight_hours * line.straight_rate + line.overtime_hours * line.overtime_rate
+    least = ordinary * wage + late * overtime
+    return dict(ordinary=ordinary, late=late, wage=wage, overtime=overtime, paid=paid, least=least,
+                missing=at_least(least - paid))
+
+
+def at_least(amount: float) -> float:
+    """Round down to the cent. An amount called "at least" may never be a fraction too high."""
+    return floor(amount * 100 + 1e-6) / 100
+
+
+def _lawful_at(line: Line, wage: float, weeks: int) -> bool:
+    return add_up(line, wage, 1.5 * wage, weeks)["missing"] < TOO_LITTLE_TO_RAISE
+
+
+def _innocent(line: Line, wage: float, overtime: float, total: dict, weeks: int) -> str | None:
+    """An innocent reading of a line whose sum is too small, if its own numbers support one."""
+    if line.week_pay >= total["least"] - 0.5:
+        return "week"
+    if (line.overtime_hours > 0 and line.straight_hours + line.overtime_hours <= FULL_WEEK * weeks + CENT
+            and line.overtime_rate >= wage - CENT and (line.straight_rate >= wage - CENT or not line.straight_hours)):
+        return "box"
+    days_off = holidays(line.week_ending)
+    if days_off and FULL_WEEK < line.straight_hours <= FULL_WEEK + 8 * days_off:
+        paid_day_off = Line(line.trade, line.counties, line.week_ending, FULL_WEEK, line.overtime_hours,
+                            line.straight_rate, line.overtime_rate)
+        if add_up(paid_day_off, wage, overtime)["missing"] < TOO_LITTLE_TO_RAISE:
+            return "holiday"
+    return None
+
+
+def holidays(week_ending: date) -> int:
+    """How many of the days off that construction agreements commonly name fall in this week."""
+    def nth(month, weekday, n):  # the n-th such weekday of the month; -1 is the last
+        first = date(day.year, month, 1)
+        found = [first + timedelta(d) for d in range(31)
+                 if (first + timedelta(d)).month == month and (first + timedelta(d)).weekday() == weekday]
+        return found[n - 1] if n > 0 else found[n]
+    count = 0
+    for back in range(7):
+        day = week_ending - timedelta(days=back)
+        thanksgiving = nth(11, 3, 4)
+        named = {date(day.year, 1, 1), nth(1, 0, 3), nth(2, 0, 3), nth(5, 0, -1), date(day.year, 6, 19), date(day.year, 7, 4),
+                 nth(9, 0, 1), nth(10, 0, 2), nth(11, 0, 1) + timedelta(1), date(day.year, 11, 11),
+                 thanksgiving, thanksgiving + timedelta(1), date(day.year, 12, 24), date(day.year, 12, 25), date(day.year, 12, 31)}
+        count += day in named
+    return count
+
+
+def _doubts(line: Line, base: float, premium_base: float, weeks: int = 1) -> list[dict]:
+    """The rules this line breaks on its face if the worker's lawful base wage is only `base`.
+
+    BASE     the ordinary rate is below it. Benefits come on top and cannot stand in for wages.
+    PREMIUM  every overtime code in the schedule is time and a half or more. Benefits paid in
+             cash carry no premium, and a few trades exclude part of the wage. So the overtime
+             rate should exceed the ordinary rate by at least half of the wage that counts.
+    FORTY    more than eight hours a day or five days a week is overtime, so no week can hold
+             more than 40 hours at the ordinary rate.
+    """
     st, ot, out = line.straight_rate, line.overtime_rate, []
-    under = st < base - CENT
-    if under and line.straight_hours > 0:
+    start, half = max(st, base), 0.5 * premium_base
+    if st < base - CENT and line.straight_hours > 0:
         out.append(dict(rule="BASE", hours=line.straight_hours, paid=st, least=base,
-                        owed=(base - st) * line.straight_hours))
-    if line.overtime_hours > 0:
-        least = max(st, base) + 0.5 * premium_base
-        if ot < least - CENT:
-            out.append(dict(rule="PREMIUM", hours=line.overtime_hours, paid=ot, least=least,
-                            owed=(least - ot) * line.overtime_hours))
-    if line.straight_hours > 40 + CENT:
-        extra = line.straight_hours - 40
-        out.append(dict(rule="FORTY", hours=extra, paid=st, least=max(st, base) + 0.5 * premium_base,
-                        owed=extra * 0.5 * premium_base))
+                        owed=at_least((base - st) * line.straight_hours)))
+    if line.overtime_hours > 0 and ot < start + half - CENT:
+        out.append(dict(rule="PREMIUM", hours=line.overtime_hours, paid=ot, least=start + half,
+                        owed=at_least((start + half - ot) * line.overtime_hours)))
+    if line.straight_hours > FULL_WEEK * weeks + CENT:
+        extra = line.straight_hours - FULL_WEEK * weeks
+        out.append(dict(rule="FORTY", hours=extra, paid=st, least=start + half, owed=at_least(extra * half)))
     return out
-
-
-def _least_lawful_pay(line: Line, base: float, premium_base: float) -> float:
-    st, half = max(line.straight_rate, base), 0.5 * premium_base
-    late = max(0.0, line.straight_hours - 40)
-    return st * line.straight_hours + (st + half) * line.overtime_hours + half * late

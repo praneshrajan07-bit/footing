@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Footing: check the payroll you answer for</title>
+<meta name="description" content="New York publishes every payroll filed for public work. Footing checks each line against the State's own wage schedule.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#answer">Skip to the answer</a>
+<header class="top">
+  <a class="brand" href="#/">Footing</a>
+  <nav aria-label="Pages">
+    <a href="#/list">My subcontractors</a>
+    <a href="#/about">How it works</a>
+  </nav>
+</header>
+
+<main>
+  <section id="ask">
+    <h1>Before you pay a subcontractor, check the payroll you answer for.</h1>
+    <p class="lead">On New York public work, the main contractor is responsible for every
+      subcontractor's wages. The State now publishes those payrolls. Footing checks each line
+      against the State's own wage schedule.</p>
+    <form id="search" role="search" autocomplete="off">
+      <label for="q">Contractor, or project number (PRC)</label>
+      <div class="field">
+        <input id="q" name="q" type="text" role="combobox" aria-expanded="false" aria-controls="hits"
+          aria-autocomplete="list" spellcheck="false" autocapitalize="off">
+        <button type="submit">Check</button>
+      </div>
+      <ul id="hits" role="listbox" aria-label="Matches" hidden></ul>
+      <p id="hint" class="note" role="status"></p>
+    </form>
+    <p id="example" class="note">No number at hand? <a href="?names=off#/project/2025013367">See a real
+      project</a> with 26 firms, names hidden.</p>
+  </section>
+  <p id="masked" class="note" hidden>Names are hidden on this page. <a href="./">Show names and start a new search</a></p>
+  <section id="answer" tabindex="-1" aria-live="polite"></section>
+</main>
+
+<footer>
+  <p id="dated"></p>
+  <p>Footing reads public records and does arithmetic. It is not a finding by the State and not
+    legal advice. A line can be below the law on paper for an innocent reason, and each one says
+    which. What you type stays in this browser.</p>
+</footer>
+<noscript><p class="note">This page needs JavaScript. The same answers are available from the
+  command line with <code>python -m footing project NUMBER</code>.</p></noscript>
+<script src="app.js" type="module"></script>
+</body>
+</html>

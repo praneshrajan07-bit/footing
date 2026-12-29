@@ -1,0 +1,525 @@
+// Footing's page. It loads ready-made answers and shows them; it sends nothing anywhere.
+// Add ?names=off to the address to hide every name, for a talk or a screenshot.
+
+const HIDE = new URLSearchParams(location.search).get("names") === "off";
+const YEARLY_INTEREST = 0.16; // Banking Law 14-a, as applied in the State's own rulings
+const SENATE = "https://www.nysenate.gov/legislation/laws";
+const REVIEW_RULE = "https://www.law.cornell.edu/regulations/new-york/12-NYCRR-221.1";
+
+const $ = (id) => document.getElementById(id);
+const answer = $("answer");
+const files = new Map();
+
+async function load(path) {
+  if (!files.has(path)) {
+    const reply = await fetch(`data/${path}`);
+    if (!reply.ok) throw new Error(reply.status === 404 ? "missing" : "unreachable");
+    files.set(path, await reply.json());
+  }
+  return files.get(path);
+}
+
+// Answers come in 256 groups, so whoever hosts this page cannot tell which firm was looked up.
+function group(key) {
+  let h = 2166136261;
+  for (const byte of new TextEncoder().encode(key)) h = Math.imul(h ^ byte, 16777619) >>> 0;
+  return ((h ^ (h >>> 16)) & 255).toString(16).padStart(2, "0");
+}
+
+async function find(kind, key) {
+  const body = (await load(`${kind}/${group(key)}.json`))[key];
+  if (!body) throw new Error("missing");
+  return body;
+}
+
+function el(tag, props, ...inside) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === false || v == null) continue;
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k === "cls" ? "class" : k, v === true ? "" : v);
+  }
+  node.append(...inside.flat(3).filter((x) => x != null && x !== false));
+  return node;
+}
+
+const money = (n) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
+// A rate is shown with every decimal it has, so that a calculator gives the same sum.
+const rate = (n) => (Math.abs(n * 100 - Math.round(n * 100)) < 1e-6 ? money(n) : `$${+n.toFixed(4)}`);
+const count = (n) => n.toLocaleString("en-US");
+const many = (n, one, more = `${one}s`) => `${count(n)} ${n === 1 ? one : more}`;
+const day = (iso) => new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-US",
+  { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const hours = (h) => `${+h.toFixed(2)} ${h === 1 ? "hour" : "hours"}`;
+
+const hidden = new Map();
+function name(real, kind = "Firm") {
+  if (!HIDE) return real;
+  const key = `${kind}|${real}`;
+  if (!hidden.has(key)) hidden.set(key, `${kind} ${[...hidden.keys()].filter((k) => k.startsWith(`${kind}|`)).length + 1}`);
+  return hidden.get(key);
+}
+
+const interest = (items) => items.reduce((sum, i) => {
+  const days = Math.max(0, (Date.now() - Date.parse(`${i.week}T00:00:00Z`)) / 864e5);
+  return sum + i.owed * i.workers * YEARLY_INTEREST * (days / 365);
+}, 0);
+
+function status(row) {
+  if (row.short) return { cls: "hold", text: `Hold ${money(row.owed)}` };
+  if (row.ask) return { cls: "ask", text: `Ask about ${many(row.ask, "line")}` };
+  return { cls: "ok", text: "Nothing found" };
+}
+const tag = (s) => el("span", { cls: `tag ${s.cls}` }, s.text);
+const out = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
+
+// ---- one payroll line, in words ----
+
+const place = (i) => i.counties.map((c) => `${c} County`).join(" or ");
+const TOPIC = { title: "the worker's title", county: "the project's address", residential: "the kind of job", trade: "the trade",
+  benefits: "benefits on overtime", overtime: "the overtime rate", forty: "the hours above 40", rate: "the rate", week: "the rate",
+  box: "the overtime hours", holiday: "the holiday" };
+
+// Why a line is a question: what the form shows, and what would settle it.
+function question(i) {
+  const law = i.law;
+  const otherwise = `at least ${money(i.if_not)} is owed.`;
+  const paid = `Paid ${rate(i.st_rate)} an hour.`;
+  return {
+    title: () => [`${paid} That is ${law.label}. The form says ${i.apprentice ? "apprentice" : "journeyworker"}.`,
+      `If this is a registered apprentice, correct the title on the form. If not, ${otherwise}`],
+    county: () => [`${paid} That is exactly the wage listed for this trade in ${law.county} County, but the form puts the work in ${place(i)}.`,
+      `If the work is in ${law.county} County, correct the project's address. If not, ${otherwise}`],
+    residential: () => [`${paid} That is exactly the State's wage for this trade on residential work.`,
+      `If the job is residential, correct the trade on the form. If not, ${otherwise}`],
+    trade: () => [`${paid} That is exactly the wage listed for another trade there: ${law.title}. The form says ${i.trade}.`,
+      `If the work was that of the other trade, correct the form. If not, ${otherwise}`],
+    benefits: () => [`The overtime rate of ${rate(i.ot_rate)} leaves out the cash benefits that are part of the ordinary rate of ${rate(i.st_rate)}.`,
+      `Benefits are owed for overtime hours too. If they were paid another way, add them to the form. If not, ${otherwise}`],
+    overtime: () => [`The overtime rate of ${rate(i.ot_rate)} is ${i.ot_rate > i.st_rate ? `only ${rate(i.ot_rate - i.st_rate)} above` : "no higher than"} the ordinary rate of ${rate(i.st_rate)}. ` +
+      "In total the line still pays the least the law allows, but it does not show overtime pay.",
+      `Ask how the overtime was paid. If it was paid as filed, ${otherwise}`],
+    forty: () => [`${hours(i.st_hours)} are filed at the ordinary rate. Above 40 in one week, every hour is overtime.`,
+      `If the line covers two weeks, file each by itself. If the hours were paid as overtime, show it. If not, ${otherwise}`],
+    rate: () => [`The ordinary rate of ${rate(i.st_rate)} is below the lowest wage listed for this trade, ${rate(i.lowest.rate)}. In total the line still pays enough.`,
+      `Check the rate that was typed. If it is right, ${otherwise}`],
+    week: () => [`At these rates the line pays ${money(i.total.paid)}, less than the least the law allows for these hours (${money(i.total.least)}). ` +
+      `But the form's total for the week is ${money(i.week_pay)}, which is enough.`,
+      `Check the rates that were typed. If they are right, ${otherwise}`],
+    box: () => [`${hours(i.ot_hours)} are filed as overtime, at a rate too low for overtime. The whole week has only ${hours(i.st_hours + i.ot_hours)}.`,
+      `If they were ordinary hours, move them on the form. If they were overtime, ${otherwise}`],
+    holiday: () => [`${hours(i.st_hours)} are filed at the ordinary rate, in a week with a public holiday.`,
+      `If the hours above 40 are holiday pay, say so on the form. If they were worked, ${otherwise}`],
+  }[i.why]();
+}
+
+// The sum for a short line shows every number it uses, so that a reader can repeat it.
+function sum(i) {
+  const t = i.total;
+  const paid = [i.st_hours && `${hours(i.st_hours)} × ${rate(i.st_rate)}`, i.ot_hours && `${hours(i.ot_hours)} × ${rate(i.ot_rate)}`];
+  const least = [t.ordinary && `${hours(t.ordinary)} × ${rate(t.wage)}`, t.late && `${hours(t.late)} overtime × ${rate(t.overtime)}`];
+  const add = (parts) => parts.filter(Boolean).join(" + ");
+  return [
+    [`The line pays: ${add(paid)} = `, money(t.paid)],
+    [`The least the State allows for these hours: ${add(least)} = `, money(t.least)],
+    ["Missing: at least ", money(i.owed)],
+    `${rate(t.wage)} is the lowest wage it lists for ${i.apprentice ? "an apprentice in " : ""}this trade in ${place(i)}.` +
+      (t.late ? " Overtime is that wage and a half." : ""),
+    i.kept_old_rate && "The firm paid this same rate before 1 July 2026, when the State's wages went up.",
+    "An innocent reason would be on the form: " + (i.st_rate < t.wage && !i.apprentice ? "an apprentice filed as a journeyworker, " : "") +
+      "a wrong trade, address, rate or number of hours. Then correct the form.",
+  ].filter(Boolean);
+}
+
+function line(i, showProject) {
+  const heading = [`Week ending ${day(i.week)}`, i.trade, i.apprentice && "Apprentice",
+    i.workers > 1 && `${i.workers} workers`, showProject && `project ${i.project}`].filter(Boolean).join(" · ");
+  const filed = [i.st_hours ? `${hours(i.st_hours)} at ${rate(i.st_rate)}` : `ordinary rate ${rate(i.st_rate)}`,
+    i.ot_hours ? `${hours(i.ot_hours)} overtime at ${rate(i.ot_rate)}` : null].filter(Boolean).join(", ");
+  const total = i.kind === "short" ? `At least ${money(i.owed * i.workers)} short` : `Ask about ${TOPIC[i.why]}`;
+  return el("article", { cls: `line ${i.kind}` },
+    el("h4", {}, `${total} · ${heading}`),
+    el("p", {}, `Filed: ${filed}.`),
+    (i.kind === "short" ? sum(i) : question(i)).map((s) => (Array.isArray(s)
+      ? el("p", { cls: "sum" }, s[0], el("b", {}, s[1]), i.workers > 1 && s[0].startsWith("Missing") ? " for each worker" : null)
+      : el("p", { cls: i.kind === "short" ? "maybe" : null }, s))),
+    el("p", { cls: "sources" },
+      HIDE ? null : out(i.source, "The State's record of this line"),
+      [i.law, i.lowest].filter((e, n) => !n || e.page !== i.law.page).map((e) => [
+        out(`${stats.law.source}#page=${e.page}`, `The State's wage schedule, page ${e.page}`),
+        el("span", {}, `${e.title}, ${e.county} County. ${many(e.confirmed_by, "other firm")} filed exactly the wages listed there.`)])));
+}
+
+function lines(items, showProject, first = 12) {
+  const box = el("div", {}, items.slice(0, first).map((i) => line(i, showProject)));
+  if (items.length > first) {
+    box.append(el("p", { cls: "more" }, el("button", { type: "button", cls: "quiet", onclick: (e) => {
+      e.target.parentNode.replaceWith(...items.slice(first).map((i) => line(i, showProject)));
+    } }, `Show ${many(items.length - first, "more line")}`)));
+  }
+  return box;
+}
+
+// ---- things a person takes away ----
+
+function csv(items) {
+  const head = ["firm", "project", "week_ending", "trade", "workers", "hours", "rate", "overtime_hours", "overtime_rate",
+    "result", "at_least_short", "owed_if_no_innocent_reason", "lowest_lawful_wage", "schedule_page", "state_record"];
+  const cell = (v) => `"${String(v).replace(/"/g, '""').replace(/^([=+@-])/, "'$1")}"`;
+  const rows = items.map((i) => [name(i.firm), i.project, i.week, i.trade, i.workers, i.st_hours, i.st_rate, i.ot_hours, i.ot_rate,
+    i.kind === "short" ? "below the law as filed" : `ask about ${TOPIC[i.why]}`, (i.owed * i.workers).toFixed(2), (i.if_not * i.workers).toFixed(2),
+    i.lowest.rate, i.lowest.page, HIDE ? "" : i.source]);
+  return [head, ...rows].map((r) => r.map(cell).join(",")).join("\r\n");
+}
+
+function save(filename, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+  const a = el("a", { href: url, download: filename });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function letter(firm, project, items) {
+  const short = items.filter((i) => i.kind === "short");
+  const asks = items.filter((i) => i.kind !== "short");
+  const owed = short.reduce((s, i) => s + i.owed * i.workers, 0);
+  const row = (i) => `- Week ending ${day(i.week)}, ${i.trade}: ${hours(i.st_hours)} at ${rate(i.st_rate)}` +
+    `${i.ot_hours ? `, ${hours(i.ot_hours)} overtime at ${rate(i.ot_rate)}` : ""}. ` +
+    (i.kind === "short" ? `At least ${money(i.owed * i.workers)} below the State's wage schedule (page ${i.law.page}).` : question(i)[1]);
+  // Several workers with the same hours and rates are one line in the letter, with their number.
+  const rows = (list) => {
+    const seen = new Map();
+    for (const text of list.map(row)) seen.set(text, (seen.get(text) || 0) + 1);
+    return [...seen].map(([text, n]) => (n > 1 ? `${text} (${n} lines like this)` : text));
+  };
+  return [
+    `To: ${name(firm)}`,
+    `Project: ${project}`,
+    "",
+    "We checked the payroll you filed with the State for this project against the State's wage schedule." +
+    " As main contractor we are responsible for it (Labor Law, section 223), so we ask you to look at the lines below.",
+    "",
+    ...(short.length ? [`Below the schedule as filed, at least ${money(owed)} in total:`, ...rows(short), ""] : []),
+    ...(asks.length ? ["Questions about the form:", ...rows(asks), ""] : []),
+    "For each line please either correct the filing, or pay the difference and send us proof of payment.",
+    "If a line is right as it stands, tell us why and we will correct our own records.",
+    "",
+    "Please answer by: [date]",
+  ].join("\n");
+}
+
+function showLetter(firm, project, items) {
+  const text = el("textarea", { "aria-label": "Letter to the subcontractor" });
+  text.value = letter(firm, project, items);
+  const said = el("span", { role: "status", cls: "note" });
+  const box = el("dialog", { "aria-label": "Letter" },
+    el("h3", {}, "A letter you can change and send"),
+    el("p", { cls: "note" }, "Nothing is sent from here. Check your subcontract before you hold back any money."),
+    text,
+    el("div", { cls: "actions" },
+      el("button", { type: "button", onclick: async () => {
+        try { await navigator.clipboard.writeText(text.value); said.textContent = "Copied."; }
+        catch { text.select(); said.textContent = "Press Ctrl+C to copy."; }
+      } }, "Copy the letter"),
+      el("button", { type: "button", cls: "quiet", onclick: () => box.close() }, "Close"), said));
+  box.addEventListener("close", () => box.remove());
+  document.body.append(box);
+  box.showModal();
+}
+
+// New York may cut a main contractor's penalty when it reviewed its subcontractors' payrolls.
+// So the page can be kept as a dated record of what was checked, and against what.
+function proof(body, what) {
+  const short = (print) => print.slice(0, 16).replace(/(.{4})(?=.)/g, "$1 ");
+  return el("section", { cls: "proof" },
+    el("h3", {}, "Keep this as proof that you checked"),
+    el("p", {}, "New York may reduce a main contractor's penalty if it reviewed its subcontractors' certified payrolls (",
+      out(REVIEW_RULE, "12 NYCRR 221.1"), "). Print this page and keep it with the job."),
+    el("p", { cls: "note" }, `${what}: ${many(body.lines, "line")} checked on ${day(new Date().toISOString())}. ` +
+      `State's record of ${day(stats.published)}, fingerprint ${short(stats.fingerprint)}. ` +
+      `Wage schedule of ${stats.law.published}, fingerprint ${short(stats.law.sha256)}.`),
+    el("p", { cls: "sign" }, "Checked by: ______________________   Signature: ______________________"),
+    el("div", { cls: "actions" }, el("button", { type: "button", cls: "quiet", onclick: () => print() }, "Print this record")));
+}
+
+// ---- pages ----
+
+function notJudged(body) {
+  if (!body.kinds.unknown) return null;
+  return el("details", {}, el("summary", {}, `${many(body.kinds.unknown, "line")} could not be judged from the public record`),
+    el("ul", { cls: "prose" }, Object.entries(body.unsure).map(([why, n]) => el("li", {}, `${count(n)}: ${why}`))));
+}
+
+function summary(body, who) {
+  const short = body.items.filter((i) => i.kind === "short");
+  const asks = body.kinds.ask;
+  const maybe = body.items.filter((i) => i.kind === "ask").reduce((t, i) => t + i.if_not * i.workers, 0);
+  const askMore = asks ? `Ask about ${many(asks, short.length ? "more line" : "line")}: ${short.length ? "they are" : "each is"} lawful if the form is wrong in the way it seems to be. If none of them is, at least ${money(maybe)} is owed on them.` : null;
+  if (short.length) {
+    return el("div", { cls: "decision hold" },
+      el("strong", { cls: "big" }, who === "project" ? `Hold back at least ${money(body.owed)}`
+        : `At least ${money(body.owed)} is missing, as filed`),
+      el("p", {}, `On ${many(body.kinds.short, "line")}${who === "project" ? ` from ${many(body.firms.filter((f) => f.short).length, "firm")}` : ""}, everything the line pays is less than the least the State allows anyone in that trade there for those hours.`),
+      askMore && el("p", {}, askMore),
+      el("p", {}, `If the State finds it first, interest runs at 16% a year (${money(interest(short))} so far) and a penalty can add up to 25%. The main contractor answers for all of it, whether it knew or not.`),
+      who === "project" ? el("p", {}, "You have ", out(`${SENATE}/STF/139-F`, "seven days"), " after you are paid to pay your subcontractors, less what is needed to settle claims against them. " +
+        "So write to the firm today, and check what your subcontract lets you hold back.") : null);
+  }
+  const rest = `${count(body.kinds.right)} of ${many(body.lines, "line")} equal the State's wages to the cent. Another ${count(body.kinds.clear)} show nothing below the law.`;
+  if (asks) {
+    return el("div", { cls: "decision ask" },
+      el("strong", { cls: "big" }, `Nothing to hold back. ${many(asks, "line")} to ask about.`),
+      el("p", {}, askMore), el("p", {}, rest));
+  }
+  return el("div", { cls: "decision" },
+    el("strong", { cls: "big" }, body.kinds.right + body.kinds.clear ? "Nothing below the law in what was filed" : "Nothing here could be judged"),
+    el("p", {}, rest));
+}
+
+async function showProject(key) {
+  const body = await find("project", key);
+  const title = HIDE ? name(key, "Project") : body.name || `Project ${key}`;
+  document.title = `${title}: Footing`;
+  const flagged = body.firms.filter((f) => f.short || f.ask);
+  answer.replaceChildren(
+    el("h2", {}, title),
+    el("p", { cls: "meta" }, [HIDE ? null : `Project ${key}`, HIDE ? null : body.agency || null, many(body.firms.length, "firm"),
+      many(body.lines, "payroll line"), `weeks ending ${day(body.first)} to ${day(body.last)}`].filter(Boolean).join(" · ")),
+    summary(body, "project"),
+    body.items.length ? el("div", { cls: "actions" },
+      el("button", { type: "button", cls: "quiet", onclick: () => save(`footing-${HIDE ? "project" : key}.csv`, csv(body.items)) }, "Save the lines (CSV)")) : "",
+    el("h3", {}, "Firms on this project"),
+    el("table", {},
+      el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Firm"), el("th", { scope: "col", cls: "num" }, "Lines"), el("th", { scope: "col" }, "Result"))),
+      el("tbody", {}, body.firms.map((f) => el("tr", {},
+        el("td", { cls: "name" }, el("a", { href: `#/firm/${f.id}` }, name(f.key))),
+        el("td", { cls: "num", "data-label": "Lines" }, count(f.lines)),
+        el("td", {}, tag(status(f))))))),
+    ...flagged.map((f) => {
+      const items = body.items.filter((i) => i.firm === f.key);
+      return el("section", {},
+        el("h3", {}, name(f.key)),
+        el("div", { cls: "actions" }, el("button", { type: "button", cls: "quiet",
+          onclick: () => showLetter(f.key, HIDE ? title : `${body.name || ""} (${key})`, items) }, "Write to this firm")),
+        lines(items, false, 6));
+    }),
+    notJudged(body) || "", proof(body, HIDE ? title : `Project ${key}`));
+}
+
+async function showFirm(id) {
+  const body = await find("firm", id);
+  document.title = `${name(body.firm)}: Footing`;
+  answer.replaceChildren(
+    el("h2", {}, name(body.firm)),
+    el("p", { cls: "meta" }, [many(body.lines, "payroll line"), `on ${many(body.projects.length, "project")}`,
+      `weeks ending ${day(body.first)} to ${day(body.last)}`].join(" · ")),
+    summary(body, "firm"),
+    body.items.length ? el("div", { cls: "actions" },
+      el("button", { type: "button", cls: "quiet", onclick: () => save("footing-firm.csv", csv(body.items)) }, "Save the lines (CSV)")) : "",
+    body.items.length ? el("h3", {}, "Lines to look at") : "",
+    body.items.length ? lines(body.items, !HIDE) : "",
+    notJudged(body) || "",
+    body.projects.length ? el("h3", {}, "Projects") : "",
+    body.projects.length ? el("table", {},
+      el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Project"), el("th", { scope: "col", cls: "num" }, "Lines"), el("th", { scope: "col" }, "Result"))),
+      el("tbody", {}, body.projects.slice(0, 200).map((p) => el("tr", {},
+        el("td", { cls: "name" }, el("a", { href: `#/project/${p.key}` }, HIDE ? name(p.key, "Project") : p.name || p.key)),
+        el("td", { cls: "num", "data-label": "Lines" }, count(p.lines)),
+        el("td", {}, tag(status(p))))))) : "", proof(body, name(body.firm)));
+}
+
+const plain = (s) => s.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9 ]+/g, " ")
+  .replace(/\b(the|inc|incorporated|llc|corp|corporation|co|company|ltd|lp|llp)\b/g, " ").replace(/\s+/g, " ").trim();
+
+async function showList() {
+  document.title = "My subcontractors: Footing";
+  const box = el("textarea", { id: "names", rows: 8, spellcheck: "false" });
+  try { box.value = localStorage.getItem("footing.names") || ""; } catch { /* private window */ }
+  const result = el("div", { role: "status" });
+  const run = async () => {
+    const typed = [...new Set(box.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean))];
+    try { localStorage.setItem("footing.names", box.value); } catch { /* private window */ }
+    if (!typed.length) { result.replaceChildren(el("p", { cls: "note" }, "Paste at least one name.")); return; }
+    const all = await load("firms.json");
+    const index = new Map();
+    for (const f of all) index.set(plain(f[0]), [...(index.get(plain(f[0])) || []), f]);
+    const rows = [];
+    for (const t of typed) {
+      const number = t.match(/20[0-3]\d{7}/);
+      if (number) {
+        const body = await find("project", number[0]).catch(() => null);
+        rows.push({ typed: t, body, href: `#/project/${number[0]}`, text: name(`${number[0]} ${body?.name || ""}`, "Project") });
+        continue;
+      }
+      const p = plain(t);
+      let found = index.get(p) || [];
+      if (!found.length && p.length > 3) found = all.filter((f) => plain(f[0]).startsWith(p)).slice(0, 5);
+      if (!found.length) rows.push({ typed: t });
+      for (const f of found) rows.push({ typed: t, body: await find("firm", f[1]), href: `#/firm/${f[1]}`, text: name(f[0]) });
+    }
+    const firms = rows.filter((r) => r.href?.startsWith("#/firm"));
+    const owed = (firms.length ? firms : rows).reduce((s, r) => s + (r.body ? r.body.owed : 0), 0); // a job and its firms overlap
+    rows.sort((a, b) => (b.body ? b.body.owed : -1) - (a.body ? a.body.owed : -1));
+    const row = (r) => {
+      const s = r.body ? status({ short: r.body.kinds.short, ask: r.body.kinds.ask, owed: r.body.owed })
+        : { cls: "none", text: "No paid payroll line found since 1 July" };
+      return el("tr", {}, el("td", { cls: "name" }, r.body ? el("a", { href: r.href }, r.text) : r.typed),
+        el("td", { cls: "num", "data-label": "Lines" }, r.body ? count(r.body.lines) : "0"), el("td", {}, tag(s)));
+    };
+    result.replaceChildren(
+      el("h3", {}, owed ? `Across this list, at least ${money(owed)} is missing as filed` : "Nothing below the law was found for this list"),
+      el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Subcontractor or project"), el("th", { scope: "col", cls: "num" }, "Lines"), el("th", { scope: "col" }, "Result"))),
+        el("tbody", {}, rows.map(row))),
+      el("p", { cls: "note" }, "A firm's amount covers all its public work, not only yours. Paste a project number to see one job. " +
+        "A name that is not found may be filed under another spelling, or may not have filed."));
+  };
+  answer.replaceChildren(
+    el("h2", {}, "My subcontractors"),
+    el("p", { cls: "meta" }, "Paste subcontractors' names or project numbers from your accounting system, one on each line. The list stays in this browser."),
+    el("label", { for: "names" }, "Names or project numbers"), box,
+    el("div", { cls: "actions" }, el("button", { type: "button", onclick: run }, "Check the list")), result);
+}
+
+function showAbout() {
+  document.title = "How it works: Footing";
+  const k = stats.kinds;
+  const total = stats.lines_judged;
+  const part = (n) => `${((100 * n) / total).toFixed(1)}%`;
+  const rows = [["right", k.right, "equal the State's wages to the cent"], ["clear", k.clear, "show nothing below the law"],
+    ["ask", k.ask, "need a question answered"], ["short", k.short, `are below the law as filed, by at least ${money(stats.owed)} in all`],
+    ["unknown", k.unknown, "cannot be judged from the public record"]];
+  const bar = el("div", { cls: "bar", role: "img", "aria-label": rows.map(([, n, t]) => `${part(n)} ${t}`).join("; ") });
+  for (const [cls, n] of rows) { const i = el("i", { cls }); i.style.width = `${Math.max(0.6, (100 * n) / total)}%`; bar.append(i); }
+  answer.replaceChildren(
+    el("h2", {}, "How it works"),
+    el("div", { cls: "prose" },
+      el("p", {}, `Contractors on New York public work must file their payroll with the State, under oath, and the State publishes it without workers' names (Labor Law 220-j). Footing has read the ${count(stats.law.pages)}-page wage schedule and compares the two, line by line.`),
+      el("h3", {}, `${count(total)} payroll lines since 1 July 2026`), bar,
+      el("ul", { cls: "key" }, rows.map(([cls, n, t]) => el("li", {}, el("span", { cls: "bar" }), el("b", {}, count(n)), t))),
+      el("h3", {}, "What counts as below the law"),
+      el("p", {}, "A line is short when everything it pays is less than the least the State allows anyone in that trade in that county for those hours: the lowest listed wage for the first 40, and time and a half of it for the rest. If even the sum is too small, no other class, title or benefit plan makes it lawful."),
+      el("p", {}, "A line is a question when it breaks a rule on its face but pays enough in total, or when its own numbers point to an innocent reason."),
+      el("h3", {}, "How it avoids accusing the innocent"),
+      el("ul", {},
+        el("li", {}, "It uses the lowest wage of the whole trade, because the record does not say which class a worker is in. So it misses much, and accuses little."),
+        el("li", {}, "It first looks for an innocent reading: an apprentice under the wrong title, the wrong county or trade, benefits left out of the overtime rate, hours in the wrong box, a paid holiday, two weeks on one line."),
+        el("li", {}, "It uses no entry of the schedule against a firm unless another firm's sworn payroll matches that very entry to the cent."),
+        el("li", {}, "If several firms file the same low rate, it assumes that it has misread the schedule, not that they broke the law.")),
+      el("h3", {}, "What it cannot see"),
+      el("ul", {},
+        el("li", {}, "Hours that were never filed, or cash that changed hands. It checks what was sworn, not what happened."),
+        el("li", {}, "Benefits paid into a fund, daily overtime within a 40-hour week, and Sunday or holiday rates. Real shortfalls can be larger."),
+        el("li", {}, "Weeks before July 2026, residential rates, and New York City's own projects, which the City publishes separately.")),
+      el("h3", {}, "Why the main contractor should look"),
+      el("p", {}, "If a subcontractor pays too little, the main contractor is ", out(`${SENATE}/LAB/223`, "responsible"),
+        " for the wages, the interest and the penalty, whether it knew or not. In one case the State's hearing officer ",
+        out("https://statistics.labor.ny.gov/legal/adjudication/pdf/public-work/leo-construction-report-recommendation.pdf", "held three main contractors responsible"),
+        " for shortfalls of $66.68, $255.08, $533.91 and $1,108.29. It may reduce the penalty for a contractor who ",
+        out(REVIEW_RULE, "reviewed the certified payrolls"), "."),
+      el("p", {}, "Sources: ", out("https://data.ny.gov/d/w2zp-sf2x", "the State's payroll record"), " and ",
+        out(stats.law.source, "the State's wage schedule"), ".")));
+  document.querySelectorAll(".key .bar").forEach((n, x) => { n.className = ""; const i = el("i", {}); i.style.background = getComputedStyle(bar.children[x]).backgroundColor; n.append(i); });
+}
+
+// ---- the search box ----
+
+const box = $("q");
+const hits = $("hits");
+let found = [];
+let at = -1;
+
+async function search() {
+  const typed = box.value.trim();
+  $("hint").textContent = "";
+  if (typed.length < 2) { close(); return; }
+  const [firms, projects] = await Promise.all([load("firms.json"), load("projects.json")]);
+  if (box.value.trim() !== typed) return; // something newer was typed
+  const p = plain(typed) || typed.toLowerCase();
+  const score = (s) => (s === p ? 0 : s.startsWith(p) ? 1 : s.includes(` ${p}`) ? 2 : s.includes(p) ? 3 : 9);
+  const f = firms.map((r) => [score(plain(r[0])), r]).filter((x) => x[0] < 9).sort((a, b) => a[0] - b[0] || b[1][2] - a[1][2]).slice(0, 7)
+    .map(([, r]) => ({ href: `#/firm/${r[1]}`, text: name(r[0]), more: many(r[2], "line") }));
+  const digits = typed.replace(/\D/g, "");
+  const j = projects.filter((r) => (digits.length > 3 && r[0].startsWith(digits.slice(0, 10))) || (p.length > 4 && plain(r[1]).includes(p)))
+    .sort((a, b) => b[3] - a[3]).slice(0, digits.length > 3 ? 7 : 4)
+    .map((r) => ({ href: `#/project/${r[0]}`, text: HIDE ? name(r[0], "Project") : `${r[0]} ${r[1]}`, more: many(r[2], "firm") }));
+  found = digits.length > 3 ? [...j, ...f] : [...f, ...j];
+  at = -1;
+  hits.replaceChildren(...found.map((h, n) => el("li", { role: "option", id: `hit${n}`, "aria-selected": "false",
+    onmousedown: (e) => { e.preventDefault(); choose(n); } }, el("span", {}, h.text), el("span", {}, h.more))));
+  hits.hidden = !found.length;
+  box.setAttribute("aria-expanded", String(!!found.length));
+  box.removeAttribute("aria-activedescendant");
+  if (!found.length) $("hint").textContent = "No filing found under that name or number since 1 July 2026. Try part of the name.";
+}
+
+function close() {
+  hits.hidden = true;
+  box.setAttribute("aria-expanded", "false");
+  box.removeAttribute("aria-activedescendant");
+}
+
+function choose(n) {
+  close();
+  box.blur();
+  if (location.hash === found[n].href) route();
+  else location.hash = found[n].href;
+}
+
+function mark(n) {
+  at = n;
+  [...hits.children].forEach((li, x) => li.setAttribute("aria-selected", String(x === n)));
+  if (n >= 0) box.setAttribute("aria-activedescendant", `hit${n}`);
+}
+
+box.addEventListener("input", search);
+box.addEventListener("blur", close);
+box.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") close();
+  if (hits.hidden || !found.length) return;
+  if (e.key === "ArrowDown") { e.preventDefault(); mark((at + 1) % found.length); }
+  if (e.key === "ArrowUp") { e.preventDefault(); mark((at + found.length - 1) % found.length); }
+});
+$("search").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!hits.hidden && at >= 0) { choose(at); return; } // the match the person has marked
+  await search();
+  if (found.length) choose(0);
+});
+
+// ---- start ----
+
+let stats;
+
+async function route() {
+  const [, page, id] = location.hash.split("/");
+  const inside = page && page !== "";
+  for (const part of [$("ask").querySelector("h1"), $("ask").querySelector(".lead"), $("example")]) part.hidden = Boolean(inside);
+  document.title = "Footing: check the payroll you answer for";
+  try {
+    if (page === "project") await showProject(id);
+    else if (page === "firm") await showFirm(id);
+    else if (page === "list") await showList();
+    else if (page === "about") showAbout();
+    else { answer.replaceChildren(); return; }
+    answer.focus({ preventScroll: true });
+    scrollTo(0, 0);
+  } catch (problem) {
+    answer.replaceChildren(el("p", { cls: "note" }, problem.message === "missing"
+      ? "Nothing has been filed there in the weeks checked. Look for another name or number above."
+      : "The answers could not be loaded. Check that the page is still being served, then try again."));
+  }
+}
+
+$("masked").hidden = !HIDE;
+document.querySelector(".skip").addEventListener("click", (e) => { e.preventDefault(); answer.focus(); });
+try {
+  stats = await load("stats.json");
+  $("dated").textContent = `The State's record of ${day(stats.published)}, against its wage schedule of ${stats.law.published}. ` +
+    `${count(stats.lines_judged)} payroll lines from ${count(stats.firms)} firms, weeks since 1 July 2026.`;
+  addEventListener("hashchange", route);
+  await route();
+} catch {
+  $("hint").textContent = "The answers are not here yet. Run  python -m footing build  and reload this page.";
+}
