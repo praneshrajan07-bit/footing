@@ -78,7 +78,7 @@ const out = (href, text) => el("a", { href, target: "_blank", rel: "noopener" },
 const place = (i) => i.counties.map((c) => `${c} County`).join(" or ");
 const TOPIC = { title: "the worker's title", county: "the project's address", residential: "the kind of job", trade: "the trade",
   benefits: "benefits on overtime", overtime: "the overtime rate", forty: "the hours above 40", rate: "the rate", week: "the rate",
-  box: "the overtime hours", holiday: "the holiday" };
+  slip: "the overtime rate", box: "the overtime hours", holiday: "the holiday" };
 
 // Why a line is a question: what the form shows, and what would settle it.
 function question(i) {
@@ -106,6 +106,8 @@ function question(i) {
     week: () => [`At these rates the line pays ${money(i.total.paid)}, less than the least the law allows for these hours (${money(i.total.least)}). ` +
       `But the form's total for the week is ${money(i.week_pay)}, which is enough.`,
       `Check the rates that were typed. If they are right, ${otherwise}`],
+    slip: () => [`The overtime rate is filed as ${rate(i.ot_rate)}, the same number as the overtime hours. It looks typed twice.`,
+      `Ask for the rate that was paid. If it is right, ${otherwise}`],
     box: () => [`${hours(i.ot_hours)} are filed as overtime, at a rate too low for overtime. The whole week has only ${hours(i.st_hours + i.ot_hours)}.`,
       `If they were ordinary hours, move them on the form. If they were overtime, ${otherwise}`],
     holiday: () => [`${hours(i.st_hours)} are filed at the ordinary rate, in a week with a public holiday.`,
@@ -139,7 +141,7 @@ function line(i, showProject) {
   const total = i.kind === "short" ? `At least ${money(i.owed * i.workers)} short` : `Ask about ${TOPIC[i.why]}`;
   return el("article", { cls: `line ${i.kind}` },
     el("h4", {}, `${total} · ${heading}`),
-    el("p", {}, `Filed: ${filed}.`),
+    i.kind === "short" ? null : el("p", {}, `Filed: ${filed}.`),
     (i.kind === "short" ? sum(i) : question(i)).map((s) => (Array.isArray(s)
       ? el("p", { cls: "sum" }, s[0], el("b", {}, s[1]), i.workers > 1 && s[0].startsWith("Missing") ? " for each worker" : null)
       : el("p", { cls: i.kind === "short" ? "maybe" : null }, s))),
@@ -334,7 +336,7 @@ const plain = (s) => s.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9 ]+
   .replace(/\b(the|inc|incorporated|llc|corp|corporation|co|company|ltd|lp|llp)\b/g, " ").replace(/\s+/g, " ").trim();
 
 async function showList() {
-  document.title = "My subcontractors: Footing";
+  document.title = "Check a list: Footing";
   const box = el("textarea", { id: "names", rows: 8, spellcheck: "false" });
   try { box.value = localStorage.getItem("footing.names") || ""; } catch { /* private window */ }
   const result = el("div", { role: "status" });
@@ -370,13 +372,13 @@ async function showList() {
     };
     result.replaceChildren(
       el("h3", {}, owed ? `Across this list, at least ${money(owed)} is missing as filed` : "Nothing below the law was found for this list"),
-      el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Subcontractor or project"), el("th", { scope: "col", cls: "num" }, "Lines"), el("th", { scope: "col" }, "Result"))),
+      el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Firm or project"), el("th", { scope: "col", cls: "num" }, "Lines"), el("th", { scope: "col" }, "Result"))),
         el("tbody", {}, rows.map(row))),
       el("p", { cls: "note" }, "A firm's amount covers all its public work, not only yours. Paste a project number to see one job. " +
         "A name that is not found may be filed under another spelling, or may not have filed."));
   };
   answer.replaceChildren(
-    el("h2", {}, "My subcontractors"),
+    el("h2", {}, "Check a list"),
     el("p", { cls: "meta" }, "Paste subcontractors' names or project numbers from your accounting system, one on each line. The list stays in this browser."),
     el("label", { for: "names" }, "Names or project numbers"), box,
     el("div", { cls: "actions" }, el("button", { type: "button", onclick: run }, "Check the list")), result);
@@ -412,6 +414,8 @@ function showAbout() {
         el("li", {}, "Hours that were never filed, or cash that changed hands. It checks what was sworn, not what happened."),
         el("li", {}, "Benefits paid into a fund, daily overtime within a 40-hour week, and Sunday or holiday rates. Real shortfalls can be larger."),
         el("li", {}, "Weeks before July 2026, residential rates, and New York City's own projects, which the City publishes separately.")),
+      el("h3", {}, "What happens to what you type"),
+      el("p", {}, "Nothing leaves this browser. The answers come in files that each hold many firms, so even whoever hosts this page cannot tell which one you looked up. There is no account, no cookie, no tracking and no code from anyone else."),
       el("h3", {}, "Why the main contractor should look"),
       el("p", {}, "If a subcontractor pays too little, the main contractor is ", out(`${SENATE}/LAB/223`, "responsible"),
         " for the wages, the interest and the penalty, whether it knew or not. In one case the State's hearing officer ",

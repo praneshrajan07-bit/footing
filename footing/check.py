@@ -27,6 +27,7 @@ firm, not findings. Such a line is "ask", and `why` says which question:
     forty        more than 40 hours at the ordinary rate, though the total is enough
     rate         a rate below every listed wage, though the total is enough
     week         the form's total pay for the week covers what the line's rates do not
+    slip         the overtime rate is the number of overtime hours, typed twice
     box          no more than 40 hours in all, so the "overtime" may be ordinary time
     holiday      the hours above 40 may be a paid holiday in that week
 
@@ -157,12 +158,14 @@ class Law:
             for county, entries in self.data["counties"].items():
                 for e in entries:
                     source = dict(county=county, title=e["title"], page=e["page"])
-                    for w in e["wages"]:
-                        self._listed[round(100 * w["rate"])].append(
-                            dict(source, label=w["label"], rate=w["rate"], since=w["from"], learner=False,
-                                 outside=e["outside_premium"]))
-                    for d in e["apprentice_dollars"]:
-                        self._listed[round(100 * d)].append(dict(source, label="", rate=d, since="", learner=True, outside=0.0))
+                    for extra in [0.0] + e["add_ons"]:
+                        for w in e["wages"]:
+                            self._listed[round(100 * (w["rate"] + extra))].append(
+                                dict(source, label=w["label"], rate=round(w["rate"] + extra, 2), since=w["from"],
+                                     learner=False, outside=e["outside_premium"] + extra))
+                        for d in e["apprentice_dollars"]:
+                            self._listed[round(100 * (d + extra))].append(
+                                dict(source, label="", rate=round(d + extra, 2), since="", learner=True, outside=extra))
         return self._listed
 
     def elsewhere(self, line: Line) -> tuple[str, dict] | None:
@@ -198,18 +201,23 @@ class Place:
         percents = sorted({p for _, e in entries for p in e["apprentice_percents"]})
         for county, e in entries:
             source = dict(county=county, title=e["title"], page=e["page"])
-            cash = sorted({b["rate"] for b in e["benefits"]})
+            cash = {b["rate"] for b in e["benefits"]}
+            cash = sorted({0.0, *cash, *e["add_ons"], *(c + a for c in cash for a in e["add_ons"])})
             now = [w for w in e["wages"] if w["from"] <= on]
             for w in now:
                 self.wages.append(dict(source, label=w["label"], rate=w["rate"], cash=cash,
                                        outside=e["outside_premium"]))
             scale = [(d, "a step of the State's apprentice scale for this trade") for d in e["apprentice_dollars"]]
             self.steps += [dict(source, rate=d) for d in e["apprentice_dollars"] if d >= STATE_MINIMUM_WAGE]
+            self.steps += [dict(source, rate=round(w["rate"] * p / 100, 2)) for w in now for p in e["apprentice_percents"]
+                           if w["rate"] * p / 100 >= STATE_MINIMUM_WAGE]
             scale += [(round(w["rate"] * p / 100, 2), f"{p:g}% of the listed wage of ${w['rate']:.2f}, an apprentice's share")
                       for w in now for p in sorted({*percents, *COMMON_STEPS})]
             extras = sorted(set(cash) | set(e["apprentice_dollars"]))
-            self.learners += [dict(source, label=how, rate=rate, cash=extras)
+            self.learners += [dict(source, label=how, rate=rate, cash=extras, outside=0.0)
                               for rate, how in scale if rate >= STATE_MINIMUM_WAGE]
+            self.learners += [dict(source, label=f"{how}, with the ${a:.2f} added for every hour", rate=round(rate + a, 2), cash=extras, outside=a)
+                              for rate, how in scale for a in e["add_ons"] if rate >= STATE_MINIMUM_WAGE]
         # A page this program could not read may list a lower wage than any it did read.
         self.all_read = all(e["wages"] for _, e in entries)
         if self.wages:
@@ -221,8 +229,10 @@ class Place:
                 + [d for _, e in entries for d in e["apprentice_dollars"] if d >= STATE_MINIMUM_WAGE]))
         self._exact = defaultdict(list)
         for w in self.wages:
-            for cash in [0.0] + w["cash"]:
-                self._exact[round(100 * (w["rate"] + cash))].append((w, cash))
+            for cash in w["cash"]:
+                # A "base wage" is printed to work out overtime. By itself it is not what is owed.
+                if cash or "base wage" not in w["label"].lower():
+                    self._exact[round(100 * (w["rate"] + cash))].append((w, cash))
         self._learner = {round(100 * w["rate"]): w for w in reversed(self.learners)}
         self._bare_overtime = {round(100 * (w["rate"] * times - w["outside"] * (times - 1))): dict(w, times=times)
                                for w in self.wages for times in (2.0, 1.5)}
@@ -263,11 +273,14 @@ class Place:
             w = near(base)
             if w and any(abs(st - base - c) < 0.031 for c in w["cash"]):
                 return dict(w, cash_benefits=round(st - w["rate"], 2))
+        return None
+
+    def just_above_a_step(self, st: float) -> dict | None:
+        """The apprentice wage this rate is a few cents higher than."""
         step = max((s for s in self.steps if s["rate"] <= st <= s["rate"] * JUST_ABOVE),
                    key=lambda s: s["rate"], default=None)
-        if step:
-            return dict(step, label=f"just above ${step['rate']:.2f}, a step of the State's apprentice scale for this trade")
-        return None
+        return step and dict(step, outside=0.0, label=f"just above ${step['rate']:.2f}, "
+                             "a step of the State's apprentice scale for this trade")
 
 
 def check(line: Line, law: Law, weeks: int = 1) -> Verdict:
@@ -304,14 +317,17 @@ def check(line: Line, law: Law, weeks: int = 1) -> Verdict:
 
     if not line.apprentice:
         learner = place.learner(line.straight_rate, line.overtime_rate if line.overtime_hours else 0)
-        if learner and _lawful_at(line, learner["rate"], weeks):
+        if learner and _lawful_at(line, learner, weeks):
             return Verdict("ask", "title", law=learner, **found)
         if doubts[0]["rule"] == "BASE":
             if round(100 * line.straight_rate) in place.printed:
                 return Verdict("unknown", "the State prints this amount for the trade, and this program cannot tell what for")
             other = law.elsewhere(line)
-            if other and _lawful_at(line, other[1]["rate"], weeks):
+            if other and _lawful_at(line, other[1], weeks):
                 return Verdict("ask", other[0], law=other[1], **found)
+            learner = place.just_above_a_step(line.straight_rate)
+            if learner and _lawful_at(line, learner, weeks):
+                return Verdict("ask", "title", law=learner, **found)
 
     total = add_up(line, wage, overtime, weeks)
     if total["missing"] < TOO_LITTLE_TO_RAISE:
@@ -341,14 +357,18 @@ def at_least(amount: float) -> float:
     return floor(amount * 100 + 1e-6) / 100
 
 
-def _lawful_at(line: Line, wage: float, weeks: int) -> bool:
-    return add_up(line, wage, 1.5 * wage, weeks)["missing"] < TOO_LITTLE_TO_RAISE
+def _lawful_at(line: Line, law: dict, weeks: int) -> bool:
+    """Would the line be lawful if this entry of the schedule were the right one?"""
+    overtime = 1.5 * law["rate"] - 0.5 * law["outside"]
+    return add_up(line, law["rate"], overtime, weeks)["missing"] < TOO_LITTLE_TO_RAISE
 
 
 def _innocent(line: Line, wage: float, overtime: float, total: dict, weeks: int) -> str | None:
     """An innocent reading of a line whose sum is too small, if its own numbers support one."""
     if line.week_pay >= total["least"] - 0.5:
         return "week"
+    if line.overtime_hours and abs(line.overtime_rate - line.overtime_hours) < 0.005 and line.straight_rate >= wage - CENT:
+        return "slip"
     if (line.overtime_hours > 0 and line.straight_hours + line.overtime_hours <= FULL_WEEK * weeks + CENT
             and line.overtime_rate >= wage - CENT and (line.straight_rate >= wage - CENT or not line.straight_hours)):
         return "box"

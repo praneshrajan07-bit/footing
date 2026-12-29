@@ -1,0 +1,10 @@
+# What would end it
+
+Most likely first. Beside each: how we would know, and what we would do.
+
+1. **Main contractors shrug.** The money it finds is small: on projects with a short line, half are short by less than a few hundred dollars. The larger cost is the State's inquiry, and a contractor who has never had one may not feel it. *We would know* when four of five in [the interviews](interviews.md) say they only care once the State calls. *Then* the first buyer is the public owner, who must review the payrolls by law, or the surety who pays when a contractor fails.
+2. **One false accusation with a name on it.** Every protection in the program leans the other way, but a sworn form can be wrong in a way nobody has thought of. *We would know* from the first angry letter. *Then* correct it the same day, in public, and add the reading to the tests. Before that day: a lawyer's hour, and a decision on whether names may be shown to people who are not on the job.
+3. **It sees only what was sworn.** A firm that cheats on purpose files the right number. This finds mistakes, neglect and carelessness, not lies. If buyers believe it finds cheats, they will feel deceived. So the page says it.
+4. **The State closes the record, changes it, or checks it itself.** The law orders it to publish ([Labor Law 220-j](https://www.nysenate.gov/legislation/laws/LAB/220-J)), but not in this form. If the State ran the same check at filing, short lines would vanish. That would be a good end, and the target would be met without us.
+5. **A payroll system adds the same check.** LCPtracker has the customers. It checks what its own customers type in. What it lacks is a view of everyone else, and the memory of what the State's record said last month.
+6. **The wage schedule changes its layout.** Every July there is a new one, and corrections every month. The reader refuses to judge what it cannot read, so it would go quiet and not wrong. `python -m unittest` and `python -m footing prove` say so within two minutes.

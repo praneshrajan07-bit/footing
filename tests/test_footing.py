@@ -71,6 +71,12 @@ class OneLine(unittest.TestCase):
         self.assertEqual(self.verdict(st=40, ot=5, rate=48.19), "right")
         self.assertEqual(self.verdict(st=40, ot=5, rate=60.00), "clear")
 
+    def test_a_wage_printed_only_for_overtime_is_not_called_right(self):
+        """Nassau, page 1125: laborers are owed $45.35. The page also prints a "Base Wage" of $42.55,
+        for working out overtime. An examiner caught this program calling $42.55 equal to the law."""
+        self.assertEqual(self.verdict(county="Nassau", st=21, rate=45.35), "right")
+        self.assertEqual(self.verdict(county="Nassau", st=21, rate=42.55), "clear")
+
     def test_short_lines_and_their_sums(self):
         v = check(line(st=2, ot=10, rate=45.32, ot_rate=67.98), LAW)
         self.assertEqual(v.kind, "short")
@@ -86,10 +92,15 @@ class OneLine(unittest.TestCase):
 
     def test_innocent_readings(self):
         self.assertEqual(self.verdict(st=40, rate=40.05), "ask title")  # a printed apprentice wage, page 1697
-        self.assertEqual(self.verdict(st=40, rate=40.20), "ask title")  # and a little more than it
+        self.assertEqual(self.verdict(st=40, rate=30.65), "ask title")  # and a little more than another
         self.assertEqual(self.verdict(county="Onondaga", st=40, rate=35.33), "ask county")  # Erie's wage, page 548
         self.assertEqual(self.verdict(county="Onondaga", st=40, rate=24.40), "ask residential")
         self.assertEqual(self.verdict(trade="Operating Engineer - Excavation", county="Lewis", st=20, rate=36.38), "ask trade")
+        # New York City's laborers: $46.05, and $3.50 of it is left out before overtime is worked out (page 1175)
+        self.assertEqual(self.verdict(county="Orange", st=24, ot=8, rate=46.05, ot_rate=67.33), "ask county")
+        # Saratoga's painters: 90% of $34.30, and $1.30 added for every hour (page 1750)
+        self.assertEqual(self.verdict(trade="Painter - Brush/Roller/Spray", county="Saratoga", st=38, rate=32.17), "ask title")
+        self.assertEqual(self.verdict(trade="Laborer - Line Striping", county="Suffolk", st=16, ot=16, rate=37.27, ot_rate=16.0), "ask slip")
         self.assertEqual(self.verdict(st=40, rate=43.21, week_pay=2100.0), "ask week")
         self.assertEqual(self.verdict(st=8, ot=16, rate=49.0, ot_rate=49.0), "ask box")
         self.assertEqual(self.verdict(st=48, ot=1, rate=48.19, week="2026-11-14"), "ask holiday")  # Veterans Day

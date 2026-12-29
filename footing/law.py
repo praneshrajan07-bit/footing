@@ -41,6 +41,8 @@ _SHARE = re.compile(r"(?<![\d.])(\d{2}(?:\.\d+)?)\s*%\s*of\b", re.I)
 _OT_CODES = re.compile(r"See\s*\(([^)]*)\)\s*on\s*OVERTIME PAGE", re.I)
 
 _DEDUCT = re.compile(r"deduct", re.I)
+# "$ 34.30 plus 1.30*": paid for every hour on top of the wage, and never multiplied for overtime.
+_ADD_ON = re.compile(r"(?:\bplus|\+)\s*\$?\s*(\d{1,2}\.\d{2})(?![\d%])", re.I)
 
 
 _CORNER = re.compile(r"^Last Published on .*\s{2,}(\S+(?: \S+)*) County\s*$", re.M)
@@ -161,6 +163,7 @@ def _entry(title: str, district: str, page: int, body: list[str], default_date: 
         "printed": sorted({float(m.group(1)) for line in body for m in _MONEY.finditer(line)
                            if 10 <= float(m.group(1)) <= HIGHEST_PLAUSIBLE_WAGE}),
         "outside_premium": _outside_premium(body),
+        "add_ons": sorted({float(a) for a in _ADD_ON.findall("\n".join(top + wages + apprentices)) if float(a) < 15}),
         "overtime_codes": re.findall(r"[A-Z]{1,2}\d?", codes.group(1)) if codes else [],
     }
 
