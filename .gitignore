@@ -1,0 +1,6 @@
+data/raw/
+data/*.db
+data/build/
+__pycache__/
+*.pyc
+.venv/
