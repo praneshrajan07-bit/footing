@@ -190,11 +190,12 @@ function letter(firm, project, items) {
   const owed = short.reduce((s, i) => s + i.owed, 0);
   const row = (i) => `- Week ending ${day(i.week)}, ${i.trade}: ${hours(i.st_hours)} at ${rate(i.st_rate)}` +
     `${i.ot_hours ? `, ${hours(i.ot_hours)} overtime at ${rate(i.ot_rate)}` : ""}. ` +
-    (i.kind === "short" ? `At least ${money(i.owed)} below the State's wage schedule (page ${i.law.page}).` : question(i)[1]);
+    (i.kind === "short" ? `At least ${money(i.owed)} below the State's wage schedule (page ${i.law.page}).` : question(i)[1]) +
+    (i.times > 1 ? ` Filed ${i.times} times, counted once.` : "");
   // Several workers with the same hours and rates are one line in the letter, with their number.
   const rows = (list) => {
     const seen = new Map();
-    for (const i of list) seen.set(row(i), (seen.get(row(i)) || 0) + i.times);
+    for (const text of list.map(row)) seen.set(text, (seen.get(text) || 0) + 1);
     return [...seen].map(([text, n]) => (n > 1 ? `${text} (${n} lines like this)` : text));
   };
   return [
