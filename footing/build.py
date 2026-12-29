@@ -32,7 +32,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from . import record
-from .check import CENT, COMMON_STEPS, FULL_WEEK, Law, Line, Verdict, check, family
+from .check import CENT, COMMON_STEPS, FULL_WEEK, Law, Line, Verdict, check, family, is_round
 
 KINDS = ("right", "clear", "ask", "short", "unknown")
 FLAGGED = ("ask", "short")
@@ -96,7 +96,7 @@ class Known:
         if r["firm"] in firms:
             return "what this firm files for its own apprentices on other lines"
         others = [f for f, where in firms.items() if where & set(line.counties)]
-        if others and not _round(rate):
+        if others and not is_round(rate):
             return f"what {len(others)} other firm{'s file' if len(others) > 1 else ' files'} in this county for apprentices in this trade"
         near = {x for x in self.journey_before[who] if x >= NEAR_THE_LAW * v.lowest["rate"]}
         for rates, when in ((self.journey_now[who], "pays its journeyworkers"),
@@ -166,17 +166,13 @@ def _entry(law: dict) -> tuple:
     return law["county"], law["title"], law["page"]
 
 
-def _round(rate: float) -> bool:
-    return abs(rate * 2 - round(rate * 2)) < 0.001
-
-
 def _rate_key(line: Line, v: Verdict) -> tuple:
     """Lines that would all be wrong together if this program had misread one wage."""
     low = line.straight_rate < v.lowest["rate"] - CENT and line.straight_hours > 0
     if not low and not line.overtime_hours:
         return ("hours", id(v))
     rate = round(line.straight_rate if low else line.overtime_rate, 2)
-    return low, family(line.trade), rate, line.counties if _round(rate) else "anywhere"
+    return low, family(line.trade), rate, line.counties if is_round(rate) else "anywhere"
 
 
 def shard(key: str) -> str:
@@ -193,7 +189,7 @@ def slug(name: str) -> str:
     return f"{plain}-{hashlib.sha256(name.lower().encode()).hexdigest()[:6]}"
 
 
-def item(r: dict, v: Verdict, kept: bool, workers: int) -> dict:
+def item(r: dict, v: Verdict, kept: bool, times: int) -> dict:
     def tidy(d: dict) -> dict:
         return {k: (round(x, 4) if isinstance(x, float) else x) for k, x in d.items()}
 
@@ -202,7 +198,7 @@ def item(r: dict, v: Verdict, kept: bool, workers: int) -> dict:
 
     return dict(
         kind=v.kind, why=v.why, firm=r["firm"], project=r["project"], project_name=r["project_name"], week=r["week"],
-        trade=r["trade"], apprentice=r["apprentice"], counties=list(r["counties"]), workers=workers,
+        trade=r["trade"], apprentice=r["apprentice"], counties=list(r["counties"]), times=times,
         st_hours=r["st_hours"], ot_hours=r["ot_hours"], st_rate=r["st_rate"], ot_rate=r["ot_rate"],
         week_pay=r["week_pay"], owed=round(v.owed, 2),
         if_not=round(sum(d["owed"] for d in v.doubts), 2),  # ask: missing if no innocent reading is true
@@ -223,18 +219,22 @@ def write(judged, too_early: int, law: Law, seal: dict, out: Path) -> dict:
         total[v.kind] += 1
         if v.kind == "unknown":
             reasons[v.why] += 1
-        key = record.project_key(r["project"])
-        _add(firms[r["firm"]], r, v, key)
-        if key:
-            _add(projects[key], r, v, r["firm"])
+        owed = v.owed
         if v.kind in FLAGGED:
             same = (r["firm"], r["project"], r["week"], r["trade"], r["st_rate"], r["ot_rate"],
                     r["st_hours"], r["ot_hours"], r["week_pay"], v.kind)
-            groups.setdefault(same, [r, v, kept, 0])[3] += 1
+            group = groups.setdefault(same, [r, v, kept, 0])
+            group[3] += 1
+            if group[3] > 1:  # two workers alike, or one filed twice: "at least" counts it once
+                owed = 0.0
+        key = record.project_key(r["project"])
+        _add(firms[r["firm"]], r, v, key, owed)
+        if key:
+            _add(projects[key], r, v, r["firm"], owed)
 
     by_firm, by_project = defaultdict(list), defaultdict(list)
-    for r, v, kept, workers in groups.values():
-        i = item(r, v, kept, workers)
+    for r, v, kept, times in groups.values():
+        i = item(r, v, kept, times)
         by_firm[r["firm"]].append(i)
         key = record.project_key(r["project"])
         if key:
@@ -260,7 +260,7 @@ def write(judged, too_early: int, law: Law, seal: dict, out: Path) -> dict:
     _dump(out / "firms.json", names)
     _dump(out / "projects.json", jobs)
 
-    shorts = [(r, v) for r, v, _ in judged if v.kind == "short"]
+    shorts = [(r, v, kept) for r, v, kept, _ in groups.values() if v.kind == "short"]
     asked = Counter(v.why for _, v, _ in judged if v.kind == "ask")
     stats = dict(
         published=seal["published"], fingerprint=seal["fingerprint"], judged_on=date.today().isoformat(),
@@ -270,10 +270,10 @@ def write(judged, too_early: int, law: Law, seal: dict, out: Path) -> dict:
         firms=len(firms), projects=len(projects), kinds={k: total[k] for k in KINDS},
         firms_short=sum(1 for t in firms.values() if t["kinds"]["short"]),
         firms_ask=sum(1 for t in firms.values() if t["kinds"]["ask"]),
-        owed=round(sum(v.owed for _, v in shorts), 2),
+        owed=round(sum(v.owed for _, v, _ in shorts), 2),
         asked=dict(asked.most_common()), unknown=dict(reasons.most_common()),
         kept_old_rate=dict(lines=sum(1 for *_, k in judged if k), firms=len({r["firm"] for r, _, k in judged if k}),
-                           owed=round(sum(v.owed for _, v, k in judged if k), 2)),
+                           owed=round(sum(v.owed for _, v, k in shorts if k), 2)),
     )
     _dump(out / "stats.json", stats)
     return stats
@@ -284,12 +284,12 @@ def _tally() -> dict:
                 first="9999", last="", inside=defaultdict(lambda: [0, 0, 0, 0.0, ""]))
 
 
-def _add(t: dict, r: dict, v, inside: str) -> None:
+def _add(t: dict, r: dict, v: Verdict, inside: str, owed: float) -> None:
     t["lines"] += 1
     t["kinds"][v.kind] += 1
     if v.kind == "unknown":
         t["unsure"][v.why] += 1
-    t["owed"] += v.owed
+    t["owed"] += owed
     t["first"], t["last"] = min(t["first"], r["week"]), max(t["last"], r["week"])
     t["name"] = t["name"] or r["project_name"]
     t["agency"] = t["agency"] or r["agency"]
@@ -298,7 +298,7 @@ def _add(t: dict, r: dict, v, inside: str) -> None:
         c[0] += 1
         c[1] += v.kind == "short"
         c[2] += v.kind == "ask"
-        c[3] += v.owed
+        c[3] += owed
         c[4] = c[4] or r["project_name"]
 
 

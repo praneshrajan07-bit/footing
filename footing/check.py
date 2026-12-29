@@ -313,17 +313,18 @@ def check(line: Line, law: Law, weeks: int = 1) -> Verdict:
     if sum(d["owed"] for d in doubts) < TOO_LITTLE_TO_RAISE:
         match = None if line.apprentice else place.exactly(line)
         return Verdict("right", law=match) if match else Verdict("clear", law=lowest)
-    found = dict(doubts=doubts, lowest=lowest)
+    found, low_rate, other = dict(doubts=doubts, lowest=lowest), doubts[0]["rule"] == "BASE", None
 
     if not line.apprentice:
         learner = place.learner(line.straight_rate, line.overtime_rate if line.overtime_hours else 0)
         if learner and _lawful_at(line, learner, weeks):
             return Verdict("ask", "title", law=learner, **found)
-        if doubts[0]["rule"] == "BASE":
+        if low_rate:
             if round(100 * line.straight_rate) in place.printed:
                 return Verdict("unknown", "the State prints this amount for the trade, and this program cannot tell what for")
             other = law.elsewhere(line)
-            if other and _lawful_at(line, other[1], weeks):
+            other = other if other and _lawful_at(line, other[1], weeks) else None
+            if other and not is_round(line.straight_rate):
                 return Verdict("ask", other[0], law=other[1], **found)
             learner = place.just_above_a_step(line.straight_rate)
             if learner and _lawful_at(line, learner, weeks):
@@ -338,6 +339,8 @@ def check(line: Line, law: Law, weeks: int = 1) -> Verdict:
     why = _innocent(line, wage, overtime, total, weeks)
     if why:
         return Verdict("ask", why, law=lowest, total=total, **found)
+    if not line.apprentice and low_rate and other:  # a round amount: likelier a coincidence, so it comes last
+        return Verdict("ask", other[0], law=other[1], **found)
     return Verdict("short", owed=total["missing"], law=lowest, total=total, **found)
 
 
@@ -350,6 +353,11 @@ def add_up(line: Line, wage: float, overtime: float, weeks: int = 1) -> dict:
     least = ordinary * wage + late * overtime
     return dict(ordinary=ordinary, late=late, wage=wage, overtime=overtime, paid=paid, least=least,
                 missing=at_least(least - paid))
+
+
+def is_round(rate: float) -> bool:
+    """$25.00 and $27.50 are amounts that unrelated firms pick by themselves. $26.79 is not."""
+    return abs(rate * 2 - round(rate * 2)) < 0.001
 
 
 def at_least(amount: float) -> float:

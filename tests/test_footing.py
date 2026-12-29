@@ -14,7 +14,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from footing import memory, record, serve
-from footing.build import answer, judge, load_law, shard
+from footing.build import answer, judge, load_law, shard, slug, write
 from footing.check import Law, Line, at_least, check, holidays
 from footing.law import read_schedule
 
@@ -181,6 +181,16 @@ class TheWholeRecord(unittest.TestCase):
         self.assertEqual(self.kinds(two, ("Low", "2026000001", "2026-09-26", 48.19, {}), *self.HONEST)[0], "short")
 
 
+    def test_a_payroll_filed_twice_is_counted_once(self):
+        low = ("Low", "2026000001", "2026-09-19", 43.21, dict(week_pay=1200.5))
+        judged, early, _ = judge(self.rows(low, low, *self.HONEST), LAW, COUNTIES)
+        with tempfile.TemporaryDirectory() as t:
+            stats = write(judged, early, LAW, dict(published="2026-12-01T00:00:00", fingerprint="0" * 64), Path(t))
+            firm = answer(Path(t), "firm", slug("Low"))
+        self.assertEqual((stats["kinds"]["short"], stats["owed"]), (2, 199.2))  # 40 x (48.19 - 43.21), once
+        self.assertEqual((firm["owed"], firm["items"][0]["times"], len(firm["items"])), (199.2, 2, 1))
+
+
 class TheRecord(unittest.TestCase):
     def test_project_numbers(self):
         self.assertEqual(record.project_key("2025008043-12"), "2025008043")
@@ -266,7 +276,7 @@ class TheAnswers(unittest.TestCase):
                 self.assertAlmostEqual(t["ordinary"] + t["late"], i["st_hours"] + i["ot_hours"], places=6)
                 self.assertGreaterEqual(i["law"]["confirmed_by"], 1)
                 self.assertEqual(t["wage"], i["law"]["rate"])
-                lines += i["workers"]
+                lines += i["times"]
         self.assertEqual(lines, self.stats["kinds"]["short"])
 
     def test_the_parts_add_up_to_the_whole(self):

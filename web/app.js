@@ -62,7 +62,7 @@ function name(real, kind = "Firm") {
 
 const interest = (items) => items.reduce((sum, i) => {
   const days = Math.max(0, (Date.now() - Date.parse(`${i.week}T00:00:00Z`)) / 864e5);
-  return sum + i.owed * i.workers * YEARLY_INTEREST * (days / 365);
+  return sum + i.owed * YEARLY_INTEREST * (days / 365);
 }, 0);
 
 function status(row) {
@@ -135,16 +135,17 @@ function sum(i) {
 
 function line(i, showProject) {
   const heading = [`Week ending ${day(i.week)}`, i.trade, i.apprentice && "Apprentice",
-    i.workers > 1 && `${i.workers} workers`, showProject && `project ${i.project}`].filter(Boolean).join(" · ");
+    showProject && `project ${i.project}`].filter(Boolean).join(" · ");
   const filed = [i.st_hours ? `${hours(i.st_hours)} at ${rate(i.st_rate)}` : `ordinary rate ${rate(i.st_rate)}`,
     i.ot_hours ? `${hours(i.ot_hours)} overtime at ${rate(i.ot_rate)}` : null].filter(Boolean).join(", ");
-  const total = i.kind === "short" ? `At least ${money(i.owed * i.workers)} short` : `Ask about ${TOPIC[i.why]}`;
+  const total = i.kind === "short" ? `At least ${money(i.owed)} short` : `Ask about ${TOPIC[i.why]}`;
   return el("article", { cls: `line ${i.kind}` },
     el("h4", {}, `${total} · ${heading}`),
     i.kind === "short" ? null : el("p", {}, `Filed: ${filed}.`),
     (i.kind === "short" ? sum(i) : question(i)).map((s) => (Array.isArray(s)
-      ? el("p", { cls: "sum" }, s[0], el("b", {}, s[1]), i.workers > 1 && s[0].startsWith("Missing") ? " for each worker" : null)
+      ? el("p", { cls: "sum" }, s[0], el("b", {}, s[1]))
       : el("p", { cls: i.kind === "short" ? "maybe" : null }, s))),
+    i.times > 1 ? el("p", {}, `${count(i.times)} identical lines were filed: as many workers, or one filed more than once. The amount is counted once.`) : null,
     el("p", { cls: "sources" },
       HIDE ? null : out(i.source, "The State's record of this line"),
       [i.law, i.lowest].filter((e, n) => !n || e.page !== i.law.page).map((e) => [
@@ -165,11 +166,11 @@ function lines(items, showProject, first = 12) {
 // ---- things a person takes away ----
 
 function csv(items) {
-  const head = ["firm", "project", "week_ending", "trade", "workers", "hours", "rate", "overtime_hours", "overtime_rate",
+  const head = ["firm", "project", "week_ending", "trade", "identical_lines", "hours", "rate", "overtime_hours", "overtime_rate",
     "result", "at_least_short", "owed_if_no_innocent_reason", "lowest_lawful_wage", "schedule_page", "state_record"];
   const cell = (v) => `"${String(v).replace(/"/g, '""').replace(/^([=+@-])/, "'$1")}"`;
-  const rows = items.map((i) => [name(i.firm), i.project, i.week, i.trade, i.workers, i.st_hours, i.st_rate, i.ot_hours, i.ot_rate,
-    i.kind === "short" ? "below the law as filed" : `ask about ${TOPIC[i.why]}`, (i.owed * i.workers).toFixed(2), (i.if_not * i.workers).toFixed(2),
+  const rows = items.map((i) => [name(i.firm), i.project, i.week, i.trade, i.times, i.st_hours, i.st_rate, i.ot_hours, i.ot_rate,
+    i.kind === "short" ? "below the law as filed" : `ask about ${TOPIC[i.why]}`, i.owed.toFixed(2), i.if_not.toFixed(2),
     i.lowest.rate, i.lowest.page, HIDE ? "" : i.source]);
   return [head, ...rows].map((r) => r.map(cell).join(",")).join("\r\n");
 }
@@ -186,14 +187,14 @@ function save(filename, text) {
 function letter(firm, project, items) {
   const short = items.filter((i) => i.kind === "short");
   const asks = items.filter((i) => i.kind !== "short");
-  const owed = short.reduce((s, i) => s + i.owed * i.workers, 0);
+  const owed = short.reduce((s, i) => s + i.owed, 0);
   const row = (i) => `- Week ending ${day(i.week)}, ${i.trade}: ${hours(i.st_hours)} at ${rate(i.st_rate)}` +
     `${i.ot_hours ? `, ${hours(i.ot_hours)} overtime at ${rate(i.ot_rate)}` : ""}. ` +
-    (i.kind === "short" ? `At least ${money(i.owed * i.workers)} below the State's wage schedule (page ${i.law.page}).` : question(i)[1]);
+    (i.kind === "short" ? `At least ${money(i.owed)} below the State's wage schedule (page ${i.law.page}).` : question(i)[1]);
   // Several workers with the same hours and rates are one line in the letter, with their number.
   const rows = (list) => {
     const seen = new Map();
-    for (const text of list.map(row)) seen.set(text, (seen.get(text) || 0) + 1);
+    for (const i of list) seen.set(row(i), (seen.get(row(i)) || 0) + i.times);
     return [...seen].map(([text, n]) => (n > 1 ? `${text} (${n} lines like this)` : text));
   };
   return [
@@ -257,7 +258,7 @@ function notJudged(body) {
 function summary(body, who) {
   const short = body.items.filter((i) => i.kind === "short");
   const asks = body.kinds.ask;
-  const maybe = body.items.filter((i) => i.kind === "ask").reduce((t, i) => t + i.if_not * i.workers, 0);
+  const maybe = body.items.filter((i) => i.kind === "ask").reduce((t, i) => t + i.if_not, 0);
   const askMore = asks ? `Ask about ${many(asks, short.length ? "more line" : "line")}: ${short.length ? "they are" : "each is"} lawful if the form is wrong in the way it seems to be. If none of them is, at least ${money(maybe)} is owed on them.` : null;
   if (short.length) {
     return el("div", { cls: "decision hold" },
@@ -415,7 +416,7 @@ function showAbout() {
       el("ul", {},
         el("li", {}, "Hours that were never filed, or cash that changed hands. It checks what was sworn, not what happened."),
         el("li", {}, "Benefits paid into a fund, daily overtime within a 40-hour week, and Sunday or holiday rates. Real shortfalls can be larger."),
-        el("li", {}, "Weeks before July 2026, residential rates, and New York City's own projects, which the City publishes separately.")),
+        el("li", {}, "Weeks before July 2026, and New York City's own projects, which the City publishes separately.")),
       el("h3", {}, "What happens to what you type"),
       el("p", {}, "Nothing leaves this browser. The answers come in files that each hold several firms or many projects, so whoever hosts this page cannot tell which one you looked up. There is no account, no cookie, no tracking and no code from anyone else."),
       el("h3", {}, "Why the main contractor should look"),
