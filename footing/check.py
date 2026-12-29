@@ -84,8 +84,6 @@ COMMON_STEPS = (40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95)
 
 def law_titles(trade: str) -> str | None:
     """A pattern for every trade in the schedule whose wages may lawfully apply to this work."""
-    if "Residential" in trade:
-        return None  # judged only on request: the residential pages are a schedule of their own
     found = [law for portal, law in FAMILIES if re.match(portal, trade)][:1]
     found += [law for words, law in SHARED_WORK if re.search(words, trade)] if found else []
     return "|".join(f"(?:{p})" for p in found) or None
@@ -144,11 +142,12 @@ class Law:
         """All the State lists for this family of trades where the work was done, in that week."""
         pattern, on = self.pattern(trade), week_ending.isoformat()
         on = max((d for d in self._changes if d <= on), default=on)
-        key = (pattern, counties, on)
+        homes = "Residential" in trade  # small dwellings have wages of their own, on pages of their own
+        key = (pattern, homes, counties, on)
         if key not in self._place:
             self._place[key] = Place(
                 [(c, e) for c in counties for e in self.data["counties"].get(c, [])
-                 if pattern and "Residential" not in e["title"] and re.match(pattern, e["title"])], on)
+                 if pattern and ("Residential" in e["title"]) == homes and re.match(pattern, e["title"])], on)
         return self._place[key]
 
     def _amounts(self) -> dict:
@@ -177,12 +176,12 @@ class Law:
                 if line.overtime_hours and line.overtime_rate < 1.5 * w["rate"] - 0.5 * w["outside"] - 2 * CENT:
                     continue
                 same_trade, here = re.match(pattern, w["title"]), w["county"] in line.counties
-                home = "Residential" in w["title"]
+                home = ("Residential" in w["title"]) != ("Residential" in line.trade)  # the other schedule
                 if w["learner"]:
                     if same_trade and not home and not here:
                         found.setdefault("title", dict(
                             w, label=f"a step of the State's apprentice scale for this trade in {w['county']} County"))
-                elif same_trade and home and here:
+                elif same_trade and home and here and "Residential" in w["title"]:
                     found.setdefault("residential", w)
                 elif same_trade and not home and not here:
                     found.setdefault("county", w)

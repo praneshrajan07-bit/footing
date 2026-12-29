@@ -5,6 +5,7 @@
     python -m footing open              look up a contractor or a project in your browser
     python -m footing project 2025...   the same answer in the terminal
     python -m footing firm "Name"
+    python -m footing prove             try to break it: a false law, planted cuts, honest mistakes
     python -m footing memory            what changed in the record between the last two copies
     python -m footing law schedule.pdf  read a new edition of the wage schedule
 """
@@ -74,6 +75,10 @@ def main(args: list[str]) -> None:
             sys.exit("Several firms match:\n  " + "\n  ".join(n[0] for n in found[:20]))
         name = next((n for n in found if n[0].lower() == wanted), found[0])
         _tell(answer(BUILT, "firm", name[1]), name[0])
+    elif command == "prove":
+        from .prove import main as prove
+        _need_build()
+        prove(ROOT)
     elif command == "memory":
         from .memory import report
         report(ROOT / "data" / "raw", BUILT)

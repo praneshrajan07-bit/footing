@@ -43,6 +43,9 @@ _OT_CODES = re.compile(r"See\s*\(([^)]*)\)\s*on\s*OVERTIME PAGE", re.I)
 _DEDUCT = re.compile(r"deduct", re.I)
 
 
+_CORNER = re.compile(r"^Last Published on .*\s{2,}(\S+(?: \S+)*) County\s*$", re.M)
+
+
 def _outside_premium(body: list[str]) -> float:
     """The largest amount the entry says to deduct from the wage before working out overtime."""
     amounts = [0.0]
@@ -178,6 +181,11 @@ def read_schedule(text: str) -> dict:
             counties[county].append(_entry(job[0], job[1], job[2], body, starts))
 
     for page_number, page in enumerate(text.split("\f"), start=1):
+        # The residential pages at the end have no county headings, only the name in the corner.
+        corner = _CORNER.search(page)
+        if corner and corner.group(1) in counties and corner.group(1) != county:
+            close()
+            county, job, body = corner.group(1), None, []
         for line in page.split("\n"):
             if _FURNITURE.match(line):
                 continue

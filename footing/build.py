@@ -109,8 +109,8 @@ class Known:
 
 
 def judge(rows, law: Law, counties: dict):
-    """Verdict for every line in force. Returns [(row, verdict, same rate as before)], and how many
-    lines are older than this edition of the law."""
+    """Verdict for every line in force. Returns [(row, verdict, same rate as before)], how many
+    lines are older than this edition of the law, and what the record says as a whole."""
     known, judged, too_early = Known(), [], 0
     starts = law.starts.isoformat()
     for r in rows:
@@ -119,7 +119,7 @@ def judge(rows, law: Law, counties: dict):
         if r["week"] < starts:
             too_early += 1
             continue
-        r["counties"] = line.counties
+        r["counties"], r["line"] = line.counties, line
         v = check(line, law)
         known.as_judged(r, line, v)
         judged.append((r, line, v))
@@ -142,7 +142,7 @@ def judge(rows, law: Law, counties: dict):
         kept = v.kind == "short" and line.straight_rate < v.lowest["rate"] - CENT and (
             round(r["st_rate"], 2) in known.rates_before[(r["firm"], family(r["trade"]))])
         out.append((r, v, kept))
-    return out, too_early
+    return out, too_early, known
 
 
 def _in_the_record(r: dict, line: Line, v: Verdict, known: Known, law: Law) -> Verdict:
@@ -329,7 +329,7 @@ def build(root: Path = Path("."), day: Path | None = None, say=print) -> dict:
     if not day:
         sys.exit("There is no copy of the State's record yet. Run:  python -m footing fetch")
     law, counties = load_law(root / "law")
-    judged, too_early = judge(record.read(day), law, counties)
+    judged, too_early, _ = judge(record.read(day), law, counties)
     seal = json.loads((day / "seal.json").read_text())
     stats = write(judged, too_early, law, seal, root / "data" / "build")
     say(f"Judged {stats['lines_judged']:,} lines in {time.time() - began:.0f} seconds.")
