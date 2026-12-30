@@ -3,7 +3,7 @@
 If you can answer these without opening the code, you can hold a room of engineers, a contractor, or a lawyer.
 
 **What does the whole thing hang on?**
-One sum. Add up everything the line pays. Work out the least that anyone in that trade may be paid in that county for those hours: the lowest listed wage for the first 40, time and a half of it for the rest. If the first number is smaller, no class, title or benefit plan can make the line lawful. Everything else in the program exists to doubt that answer.
+One sum. Add up everything the line pays. Work out the least that anyone in that trade may be paid in that county for those hours: the lowest listed wage for the first 40, time and a half of it for the rest. If the first number is smaller, no other class in that trade and no benefit plan can make the line lawful. Only a different form could: an apprentice's title, another trade, another place. Everything else in the program exists to look for such a reason first.
 
 **Why the lowest wage of the whole trade, and not the right one?**
 Because the public record does not say which class a worker is in. Any higher wage would be a guess, and a guess with a firm's name on it is an accusation. The price is that most smaller shortfalls are missed, and we say so.
@@ -12,7 +12,7 @@ Because the public record does not say which class a worker is in. Any higher wa
 A contractor may pay benefits in cash inside the hourly rate. Benefits carry no premium. A laborer at $41.26 with $27.62 in cash benefits is paid $68.88, and lawful overtime is 1.5 × 41.26 + 27.62 = $89.51, not $103.32. The first rule most people write accuses over 90,000 lines that equal the law to the cent.
 
 **How do you know that you read a 2,640-page PDF correctly?**
-Four ways that do not depend on each other. Sworn payrolls match the wages we read to the cent about half the time; move every wage by 37 cents and the match falls to luck. Three examiners read 76 wages by hand; ours was never higher. No entry is used against a firm unless another firm's payroll matches that very entry. And if several firms are low at the same rate, the program blames itself.
+Four ways that do not depend on each other. Sworn payrolls match the wages it read to the cent about half the time; move every wage by 37 cents and the match falls to luck, under 2%. Three examiners read 76 wages by hand; the program's least wage was never higher. No entry is used against a firm unless another firm's payroll matches that very entry. And if several firms are low at the same rate, the program blames itself.
 
 **What was your worst mistake?**
 Believing the form about two things: where the job is, and that every contract is for construction. Mowing, cleaning and trash contracts fall under another wage law with lower wages. The largest finding of all was against a firm that had paid lawfully under it. The blind examiners missed it because I had handed them the same assumptions: a blind test only tests what it does not take for granted. A reviewer who was free to open the State's own project pages found it within the hour. Now that page is read first, and decides.
@@ -24,7 +24,7 @@ The first version judged each rate by itself. The limit was set beforehand: if m
 See the last table in [proof.md](proof.md). A clean sample is never proof of zero, and the next wrong assumption is by nature one I have not thought of. That is why the page says "at least", shows the sum, and tells people to ask first.
 
 **Could an AI not do this?**
-An AI wrote this in a day from two public sources, so the code protects nothing. What cannot be rebuilt later is the memory: the State overwrites its record every day and keeps no history. And reading by hand is slow even for a machine: a strong AI needed 27 minutes for 40 lines. See [proof.md](proof.md) for what happened when another one tried to rebuild the product.
+An AI wrote this in a day from two public sources, so the code protects nothing. Another AI rebuilt the checking in 26 minutes, nearly as well ([proof.md](proof.md)). Two things cannot be rebuilt later: the State's record as it was on a day that has passed, because the State writes over it and keeps no history; and what each firm answered when its contractor asked. The program keeps both, and so far it holds one day and no answers.
 
 **Does it catch cheats?**
 No. A firm that cheats on purpose files the right number. It catches mistakes, wages that were not raised in July, and carelessness, before they become somebody else's debt.
