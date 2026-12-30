@@ -31,7 +31,7 @@ firm, not findings. Such a line is "ask", and `why` says which question:
     week         the form's total pay for the week is enough, though its rates are not
     slip         a number seems to stand in the wrong box, or to be one digit off
     box          no more than 40 hours in all, so the "overtime" may be ordinary time
-    corrected    the same hours and pay are also filed at a lawful rate (decided in build.py)
+    corrected    the same pay for that week is also filed at a lawful rate (decided in build.py)
 
 The other verdicts: "right" (equal to the law to the cent), "clear" (nothing below the law on
 its face) and "unknown" (the public record or this program cannot decide, and why).
@@ -196,7 +196,8 @@ class Law:
                             self._listed[round(100 * (w["rate"] + extra))].append(
                                 dict(source, page=w["page"], label=w["label"], rate=round(w["rate"] + extra, 2), since=w["from"],
                                      learner=False, outside=e["outside_premium"] + extra))
-                        for d in e["apprentice_dollars"]:
+                        shares = {round(w["rate"] * p / 100, 2) for w in e["wages"] for p in e["apprentice_percents"]}
+                        for d in shares.union(e["apprentice_dollars"]):
                             self._listed[round(100 * (d + extra))].append(
                                 dict(source, label="", rate=round(d + extra, 2), since="", learner=True, outside=extra))
         return self._listed
@@ -217,13 +218,17 @@ class Law:
                     if same_trade and not home and not here:
                         found.setdefault("title", dict(
                             w, label=f"a step of the State's apprentice scale for this trade in {w['county']} County"))
+                    elif not same_trade and not home and here and near == cents:
+                        found.setdefault("other apprentice", dict(
+                            w, label=f"a step of the State's apprentice scale for another trade there, {w['title']}"))
                 elif same_trade and home and here and "Residential" in w["title"] and not line.homes:
                     found.setdefault("residential", w)
                 elif same_trade and not home and not here:
                     found.setdefault("county", w)
                 elif not same_trade and not home and here and near == cents:
                     found.setdefault("trade", w)
-        return next(((why, found[why]) for why in ("county", "residential", "trade", "title") if why in found), None)
+        return next((("title" if why == "other apprentice" else why, found[why])
+                     for why in ("county", "residential", "trade", "title", "other apprentice") if why in found), None)
 
 
 class Place:

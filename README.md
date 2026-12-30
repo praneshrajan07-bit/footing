@@ -33,13 +33,13 @@ The State's record changes every day, so your figures will differ a little from 
 
 | Result | Meaning | Lines |
 |---|---|---|
-| **Short** | Everything the line pays is less than the least the State allows anyone in that trade there for those hours | 572, at 110 firms, at least $91,874 |
-| **Ask** | It breaks a rule on its face, but pays enough in total, or its own numbers point to an innocent reason. The page says which question to ask, once for all weeks at the same rate | 17,001, which are about 5,300 questions |
-| **A listed wage** | The rate is a wage the State lists for that trade there, to the cent, alone or with its benefits | 434,946 |
-| **Nothing found** | Nothing below the law on its face | 363,691 |
-| **Not judged** | The record or the program cannot decide, and it says why | 45,146 |
+| **Short** | Everything the line pays is less than the least the State allows anyone in that trade there for those hours | 296, at 61 firms, at least $45,527 |
+| **Ask** | It breaks a rule on its face, but pays enough in total, or its own numbers point to an innocent reason. The page says which question to ask, once for all weeks at the same rate | 16,879, which are about 5,300 questions |
+| **A listed wage** | The rate is a wage the State lists for that trade there, to the cent, alone or with its benefits | 434,659 |
+| **Nothing found** | Nothing below the law on its face | 364,000 |
+| **Not judged** | The record or the program cannot decide, and it says why | 45,522 |
 
-The sums are small. Half of the short lines are under $106, and one job in ninety has any. What a contractor buys here is not the money found but not being surprised.
+The sums are small. Half of the short lines are under $120, and 97 of 14,274 jobs have any. What a contractor buys here is not the money found but not being surprised.
 
 ## What it cannot see
 
@@ -47,6 +47,7 @@ The sums are small. Half of the short lines are under $106, and one job in ninet
 - Who hired whom. Many public jobs have [separate main contractors](https://www.nysenate.gov/legislation/laws/GMU/101) for plumbing, heating and electrical work, and each answers only for the firms it hired. A job's total covers them all.
 - Whether benefits were paid, unless they are part of the hourly rate.
 - Most smaller shortfalls. The record does not say which class a worker is in, so every line is held only to the lowest wage of its whole trade. A line paid 22% too little is missed more often than it is seen.
+- Overtime that was not paid, when more than 40 hours are filed at the ordinary rate. The form cannot say whether it was two weeks, a holiday or unpaid overtime, so it is always a question.
 - The latest weeks. Payrolls are due every thirty days. On 29 December about half of the usual number of lines was there for a week 16 days old, and nine in ten for one 58 days old.
 - Weeks before July 2026 (the State serves only the present edition of the law), contracts for services, daily overtime, Sunday and holiday rates, and New York City's own projects.
 

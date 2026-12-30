@@ -27,11 +27,11 @@ What any AI proposes here is a dashboard with a risk score for each contractor. 
 
 | Idea | What happened |
 |---|---|
-| Compare each rate with the first wage listed, and overtime with time and a half | It accuses 185,030 of 816,210 lines. 91,461 of those equal the law to the cent, mostly because benefits paid in cash carry no overtime premium |
+| Compare each rate with the first wage listed, and overtime with time and a half | It accuses 184,654 of 815,834 lines. 91,321 of those equal the law to the cent, mostly because benefits paid in cash carry no overtime premium |
 | Judge each rate by itself | **Failed its own test.** A blind examiner found 4 of 22 "short" lines lawful as filed; the limit was 1 in 20. Now everything on the line is added up first |
 | Believe the form about where a job is, and take every contract for construction | **The worst mistake of all.** A reviewer read the State's own project pages and found 174 of 900 "short" lines wrongly judged, the largest finding among them: a mowing contract, lawful under another wage law. Three blind examiners could not see it, because they had been handed the same two assumptions. Now nothing is said about a line until the State's page for its project has been read |
 | Ignore a large weekly total when the line has few hours | An examiner thought it must cover other jobs. But the State tells filers to enter this project's pay only, so at its word such a form pays enough. It is a question again |
-| Rule out "two weeks on one line" when the firm filed any other week | It gave the same pay opposite verdicts. Now it looks whether somebody at that rate is missing from the week before |
+| Work out from other weeks whether "two weeks on one line" is possible | Two versions, both fragile: the same pay got opposite verdicts. More than 40 ordinary hours is now always a question |
 | Keep only the latest answer from a firm | A second answer erased the first, with its proof. Now every answer stays |
 | One card on the page for each line | The same worker's rate comes back every week. 17,721 lines were 5,320 questions |
 | Name the amount missing "even for the newest apprentice" | With the total-pay rule only 5 lines had one, so it went |

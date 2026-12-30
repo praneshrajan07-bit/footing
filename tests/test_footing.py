@@ -111,6 +111,8 @@ class OneLine(unittest.TestCase):
         self.assertEqual(self.verdict(county="Onondaga", st=40, rate=35.33), "ask county")  # Erie's wage, page 548
         self.assertEqual(self.verdict(county="Onondaga", st=40, rate=24.40), "ask residential")
         self.assertEqual(self.verdict(trade="Operating Engineer - Excavation", county="Lewis", st=20, rate=36.38), "ask trade")
+        # an apprentice's step in another trade there: a "roofer" at the first-year sheet metal wage (page 1067)
+        self.assertEqual(self.verdict(trade="Roofer - Building", county="Monroe", st=40, ot=8, rate=20.74), "ask title")
         # New York City's laborers: $46.05, and $3.50 of it is left out before overtime is worked out (page 1175)
         self.assertEqual(self.verdict(county="Orange", st=24, ot=8, rate=46.05, ot_rate=67.33), "ask county")
         # Saratoga's painters: 90% of $34.30, and $1.30 added for every hour (page 1750)
@@ -199,21 +201,22 @@ class TheWholeRecord(unittest.TestCase):
         self.assertTrue(all(k.startswith("unknown several firms") for k in self.kinds(*low, *self.HONEST)[:3]))
 
     def test_a_third_of_the_firms_cast_doubt_on_the_program(self):
-        low = [(f"Low {n}", "2026000001", "2026-09-19", r, {}) for n, r in enumerate((40.26, 40.33, 40.47, 40.54, 40.89))]
+        low = [(f"Low {n}", "2026000001", "2026-09-19", r, {}) for n, r in enumerate((40.27, 40.38, 40.47, 40.53, 40.72))]
         self.assertTrue(all(k.startswith("unknown a third") for k in self.kinds(*low, *self.HONEST)[:5]))
 
     def test_apprentices_known_from_other_lines(self):
-        low = ("Low", "2026000001", "2026-09-19", 36.43, {})
-        as_filed_before = ("Low", "2026000001", "2026-05-02", 36.43, dict(apprentice=True))
+        low = ("Low", "2026000001", "2026-09-19", 36.33, {})
+        as_filed_before = ("Low", "2026000001", "2026-05-02", 36.33, dict(apprentice=True))
         self.assertEqual(self.kinds(low, *self.HONEST)[0], "short")
         self.assertEqual(self.kinds(low, as_filed_before, *self.HONEST)[0], "ask title")
-        own_scale = ("Low", "2026000001", "2026-05-02", 52.04, {})  # 70% of it is 36.43
+        own_scale = ("Low", "2026000001", "2026-05-02", 51.90, {})  # 70% of it is 36.33
         self.assertEqual(self.kinds(low, own_scale, *self.HONEST)[0], "ask title")
 
     def test_a_corrected_form_is_not_held_against_the_firm(self):
         low = ("Low", "2026000001-1", "2026-09-19", 43.21, dict(week_pay=1500.0))
         self.assertEqual(self.kinds(low, *self.HONEST)[0], "short")
         self.assertEqual(self.kinds(low, ("Low", "2026000001-2", "2026-09-19", 48.19, dict(week_pay=1500.0)), *self.HONEST)[0], "ask corrected")
+        self.assertEqual(self.kinds(low, ("Low", "2026000001", "2026-09-19", 48.19, dict(week_pay=1500.0, st_hours=24.0)), *self.HONEST)[0], "ask corrected")
 
     def test_round_rates_cast_doubt_too_where_the_same_wage_is_listed(self):
         low = [(f"Low {n}", "2026000001", "2026-09-19", 47.5, {}) for n in range(3)]
@@ -228,6 +231,11 @@ class TheWholeRecord(unittest.TestCase):
             firm = answer(Path(t), "firm", slug("Low"))
         self.assertEqual((stats["kinds"]["short"], stats["owed"]), (2, 199.2))  # 40 x (48.19 - 43.21), once
         self.assertEqual((firm["owed"], firm["items"][0]["times"], len(firm["items"])), (199.2, 2, 1))
+        elsewhere = ("Low", "2026000002", "2026-09-19", 43.21, dict(week_pay=1200.5))  # the same week on a second job
+        judged, early, _ = judge(self.rows(low, elsewhere, *self.HONEST), LAW, COUNTIES, self.JOBS)
+        with tempfile.TemporaryDirectory() as t:
+            stats = write(judged, early, LAW, dict(published="2026-12-01T00:00:00", fingerprint="0" * 64), Path(t))
+            self.assertEqual((stats["owed"], answer(Path(t), "project", "2026000002")["owed"]), (199.2, 199.2))
 
 
 class TheRecord(unittest.TestCase):

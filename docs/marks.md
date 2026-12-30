@@ -6,7 +6,7 @@ The marks after the work were set by two reviewers who had not seen the project,
 
 | | Before | After | What proves it, and what holds it down |
 |---|---|---|---|
-| The problem | claimed | **shown** | Main contractors have been held liable for as little as $66.68, and firms already buy payroll software. But the sums found here are small: half of the short lines are under $106 |
+| The problem | claimed | **shown** | Main contractors have been held liable for as little as $66.68, and firms already buy payroll software. But the sums found here are small: half of the short lines are under $120 |
 | The product | claimed | **claimed** | It works on the whole real record, and strangers could use it alone. Nobody who has the problem has used it, asked for it or paid |
 | What endures | claimed | **claimed** | Another AI rebuilt the checking in 26 minutes. What could endure, the daily copies and the recorded answers, exists but is empty: one day, no answers |
 | The moment | claimed | **shown** | The public record is new in 2026 and this uses it. Nobody else is known to be building on it, for or against |
@@ -31,3 +31,5 @@ The marks after the work were set by two reviewers who had not seen the project,
 **Second reviewer, 30 December,** on the repaired version. Fourteen of the largest short lines checked at the State: none lawful as filed, and no wrong law or county. But a second answer erased the first, the same pay could get opposite verdicts, and "at least" was too high where the rate was an apprentice's.
 
 Both named the same end: nobody pays, or a lawful firm is hurt.
+
+**A third, short look, 30 December,** in two rounds and without marks. It found two or three firms still named wrongly, a week counted several times, and gaps in the recorded answers. All were repaired and tested. No fresh reviewer has seen the version after that.

@@ -29,7 +29,7 @@ An AI wrote this in a day from two public sources, so the code protects nothing.
 **Does it catch cheats?**
 No. A firm that cheats on purpose files the right number. It catches mistakes, wages that were not raised in July, and carelessness, before they become somebody else's debt.
 
-**Why would a main contractor care about $250?**
+**Why would a main contractor care about $216?**
 That is the middle amount on a job with a short line, and not the reason. An underpayment brings an inquiry, 16% interest and a penalty of up to 25%, and in one case the State's hearing officer held three main contractors responsible for shortfalls of $66.68, $255.08, $533.91 and $1,108.29. One of the things New York may weigh is whether the contractor reviewed its subcontractors' payrolls ([12 NYCRR 221.1](https://www.law.cornell.edu/regulations/new-york/12-NYCRR-221.1)). In that case it gave no reduction for it, though the officer cut the penalty asked for from 25% to 5%. The printed page is a record of such a review, not a promise, and it also shows what the contractor knew. Whether this is enough to pay for is the question the interviews must answer.
 
 **What would change your mind about the whole project?**

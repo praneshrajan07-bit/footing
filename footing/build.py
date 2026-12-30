@@ -22,7 +22,8 @@ Then, to find innocent readings that one line alone cannot show:
 * The rate is what this firm, or another firm under the same listed wages, files for apprentices.
 * The rate is exactly 80% (or another common step) of what the firm pays, or paid before this
   edition of the law, to its journeyworkers in the same trade.
-* The same hours and the same pay are also filed at a lawful rate: the form was corrected.
+* The same pay, to the cent, is also filed for that week and project at a lawful rate: the form was
+  corrected, or the person's hours were put on two lines.
 """
 from __future__ import annotations
 
@@ -70,7 +71,7 @@ class Known:
         self.journey_before = defaultdict(set)  # the same, journeyworkers only
         self.journey_now = defaultdict(set)  # lawful rates of journeyworkers since
         self.learners = defaultdict(lambda: defaultdict(set))  # (trade, rate) -> firm -> counties
-        self.lawful = set()  # weeks of work filed at a lawful rate, by hours and pay
+        self.lawful = set()  # weeks of work filed at a lawful rate, by pay
         self.unread = set()  # projects with something to say about them, not yet read at the State
 
     def as_filed(self, r: dict, line: Line, before_law: bool) -> None:
@@ -168,7 +169,7 @@ def _in_the_record(r: dict, line: Line, v: Verdict, known: Known, law: Law, proj
         return Verdict("unknown", NOT_READ if key else NO_SUCH_PROJECT)
     if project["article"] != 8:
         return Verdict("unknown", NO_SUCH_PROJECT)
-    if v.kind == "short" and _same_work(r) in known.lawful:
+    if v.kind == "short" and r["week_pay"] and _same_work(r) in known.lawful:
         v = Verdict("ask", "corrected", doubts=v.doubts, law=v.lowest, lowest=v.lowest)
     if v.kind == "short" and not line.apprentice and line.straight_rate < v.lowest["rate"] - CENT:
         label = known.apprentice_rate(r, line, v, law)
@@ -184,7 +185,7 @@ def _in_the_record(r: dict, line: Line, v: Verdict, known: Known, law: Law, proj
 
 
 def _same_work(r: dict) -> tuple:
-    return r["firm"], record.project_key(r["project"]) or r["project"], r["week"], r["trade"], r["st_hours"], r["ot_hours"], r["week_pay"]
+    return r["firm"], record.project_key(r["project"]) or r["project"], r["week"], r["week_pay"]
 
 
 def _entry(law: dict) -> tuple:
@@ -257,9 +258,13 @@ def write(judged, too_early: int, law: Law, seal: dict, out: Path) -> dict:
             group[3] += 1
             if (v.owed, _at_stake(v)) > (group[1].owed, _at_stake(group[1])):
                 group[:3] = r, v, kept
+    weeks: dict[tuple, float] = {}  # a person's week, wherever it was filed: a firm's total counts it once
     for r, v, _, _ in groups.values():
         key = record.project_key(r["project"])
-        firms[r["firm"]]["owed"] += v.owed
+        person = r["firm"], r["week"], r["trade"], r["st_rate"], r["ot_rate"], r["week_pay"] or (r["st_hours"], r["ot_hours"], r["project"])
+        more = max(0.0, v.owed - weeks.get(person, 0.0))
+        weeks[person] = weeks.get(person, 0.0) + more
+        firms[r["firm"]]["owed"] += more
         if key:
             firms[r["firm"]]["inside"][key][3] += v.owed
             projects[key]["owed"] += v.owed
@@ -303,7 +308,7 @@ def write(judged, too_early: int, law: Law, seal: dict, out: Path) -> dict:
         firms=len(firms), projects=len(projects), kinds={k: total[k] for k in KINDS},
         firms_short=sum(1 for t in firms.values() if t["kinds"]["short"]),
         firms_ask=sum(1 for t in firms.values() if t["kinds"]["ask"]),
-        owed=round(sum(v.owed for _, v, _ in shorts), 2),
+        owed=round(sum(weeks.values()), 2),
         asked=dict(asked.most_common()), unknown=dict(reasons.most_common()),
         kept_old_rate=dict(lines=sum(1 for *_, k in judged if k), firms=len({r["firm"] for r, _, k in judged if k}),
                            owed=round(sum(v.owed for _, v, k in shorts if k), 2)),

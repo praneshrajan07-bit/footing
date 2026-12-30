@@ -70,6 +70,7 @@ function name(real, kind = "Firm") {
 
 const BOOK = "footing.answers";
 const RESULTS = { asked: "Asked, no answer yet", explained: "The firm explained it", corrected: "The form was wrong and is corrected", paid: "The workers were paid the difference" };
+const SETTLES = ["explained", "corrected", "paid"];
 // Nothing is ever erased. Asking again about lines that were settled opens them again.
 
 // For each job and firm, every entry in the order it was made.
@@ -88,7 +89,17 @@ const lineKey = (i) => [i.week, i.trade, i.st_hours, i.st_rate, i.ot_hours, i.ot
 
 function settled(i, book = readBook()) {
   const last = (book[page(i)] || []).findLast((a) => a.lines.includes(lineKey(i)));
-  return Boolean(last && last.result !== "asked");
+  return Boolean(last && SETTLES.includes(last.result));
+}
+
+// The same pay for the same week is one person's, on whatever job it was filed. A total counts it once.
+function once(short) {
+  const weeks = new Map();
+  for (const i of short) {
+    const person = [i.firm, i.week, i.trade, i.st_rate, i.ot_rate, i.week_pay || `${i.st_hours}|${i.ot_hours}|${i.project}`].join("|");
+    weeks.set(person, Math.max(weeks.get(person) || 0, i.owed));
+  }
+  return [...weeks.values()].reduce((t, n) => t + n, 0);
 }
 
 // What is still open among these lines, once the recorded answers are taken into account.
@@ -97,7 +108,7 @@ function open(items) {
   const left = items.filter((i) => !settled(i, book));
   const short = left.filter((i) => i.kind === "short");
   return { short, asks: left.filter((i) => i.kind === "ask"), closed: items.length - left.length,
-    owed: short.reduce((t, i) => t + i.owed, 0), lines: (list) => list.reduce((t, i) => t + i.times, 0) };
+    owed: once(short), lines: (list) => list.reduce((t, i) => t + i.times, 0) };
 }
 
 // The same worker at the same rate comes back every week. All of those lines are one question.
@@ -118,7 +129,7 @@ function gather(items) {
   }).sort((a, b) => (a.kind !== "short") - (b.kind !== "short") || b.owed - a.owed || b.if_not - a.if_not);
 }
 
-const answered = (a) => `${day(a.on)}, ${many(a.lines.length, "line")}: ${RESULTS[a.result]}.${a.note ? ` "${a.note}"` : ""}`;
+const answered = (a) => `${day(a.on)}, ${many(a.lines.length, "line")}: ${RESULTS[a.result] || "Opened again"}.${a.note ? ` "${a.note}"` : ""}`;
 
 // With names hidden, links carry a number instead of the name.
 const shy = [];
@@ -187,7 +198,7 @@ function question(i, owed = i.if_not) {
     slip: () => [law.label, `Ask for the rate that was paid. If the form is right, ${otherwise}`],
     box: () => [`${hours(i.ot_hours)} are filed as overtime, at a rate too low for overtime. The whole week has only ${hours(i.st_hours + i.ot_hours)}.`,
       `If they were ordinary hours, move them on the form. If they were overtime, ${otherwise}`],
-    corrected: () => ["The same hours and the same pay are also filed for that week at a lawful rate. This looks like a form that was corrected.",
+    corrected: () => ["The same pay is also filed for that week on this project at a lawful rate. This looks like a form that was corrected, or one person's week on two lines.",
       `Ask whether the first form was replaced. If both stand, ${otherwise}`],
   }[i.why]();
 }
@@ -343,21 +354,22 @@ function proof(body, what) {
 function recordAnswer(project, firm, items, done) {
   const key = `${project}|${firm}`;
   const left = items.filter((i) => !settled(i));
-  const about = left.length ? left : items; // an answer covers what is open now
+  const also = el("input", { type: "checkbox", id: "also" });
   const note = el("textarea", { id: "said", rows: 3 });
   const choices = Object.entries(RESULTS).map(([value, text]) =>
     el("label", { cls: "choice" }, el("input", { type: "radio", name: "result", value, checked: value === "asked" }), text));
   const said = el("span", { role: "status", cls: "note" });
   const box = el("dialog", { "aria-label": "Record the answer" },
     el("h3", {}, `What did ${name(firm)} say?`),
-    el("fieldset", {}, el("legend", {}, `About ${many(gather(about).length, "point")}, ${many(about.length, "line")} on this job`), choices),
+    el("fieldset", {}, el("legend", {}, `About ${many(gather(left.length ? left : items).length, "point")}, ${many(left.length || items.length, "line")} on this job`), choices),
+    left.length && left.length < items.length ? el("label", { cls: "choice", for: "also" }, also, `Also the ${many(items.length - left.length, "line")} answered before`) : null,
     el("label", { for: "said" }, "In their words, with any proof they sent (optional)"), note,
     el("p", { cls: "note" }, "Added to the history of this firm on this job. Earlier entries stay as they are. Kept in this browser, for this address only: save them to a file under Check a list."),
     el("div", { cls: "actions" },
       el("button", { type: "button", onclick: () => {
         const result = box.querySelector("input:checked").value;
         const book = readBook();
-        book[key] = [...(book[key] || []), { on: today(), at: new Date().toISOString(), result, note: note.value.trim(), lines: about.map(lineKey) }];
+        book[key] = [...(book[key] || []), { on: today(), at: new Date().toISOString(), result, note: note.value.trim(), lines: (left.length && !also.checked ? left : items).map(lineKey) }];
         if (writeBook(book)) { box.remove(); done(); } else said.textContent = "This browser does not keep data. Print the page instead.";
       } }, "Save"),
       el("button", { type: "button", cls: "quiet", onclick: () => box.remove() }, "Close"), said));
