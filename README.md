@@ -42,6 +42,7 @@ The State's record changes every day, so your figures will differ a little from 
 ## What it cannot see
 
 - What was never filed, or cash that changed hands. It checks what was sworn, not what happened.
+- Who hired whom. Many public jobs have [separate main contractors](https://www.nysenate.gov/legislation/laws/GMU/101) for plumbing, heating and electrical work, and each answers only for the firms it hired. A job's total covers them all.
 - Whether benefits were paid, unless they are part of the hourly rate.
 - Most smaller shortfalls. The record does not say which class a worker is in, so every line is held only to the lowest wage of its whole trade. A line paid 22% too little is missed more often than it is seen.
 - The latest weeks. Payrolls are due every thirty days. On 29 December about half of the usual number of lines was there for a week 16 days old, and nine in ten for one 58 days old.

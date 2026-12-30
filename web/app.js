@@ -372,7 +372,7 @@ function summary(body, who) {
       el("strong", { cls: "big" }, `At least ${money(o.owed)} is missing, as filed`),
       el("p", {}, `On ${many(o.lines(o.short), "line")}${who === "project" ? ` from ${many(firms, "firm")}` : ""}, everything the line pays is less than the least the State allows anyone in that trade there for those hours.`),
       askMore && el("p", {}, askMore), closed,
-      el("p", {}, `If the State finds it first, interest runs at 16% a year (${money(interest(o.short))} so far) and a penalty can add up to 25%. The main contractor answers for all of it, whether it knew or not.`),
+      el("p", {}, `If the State finds it first, interest runs at 16% a year (${money(interest(o.short))} so far) and a penalty can add up to 25%. The main contractor that hired the firm answers for all of it, whether it knew or not.`),
       who === "project" ? el("p", {}, el("b", {}, "Ask before you pay."), " A form can be wrong where the pay was right. You have ", out(`${SENATE}/STF/139-F`, "seven days"),
         " after you are paid to pay your subcontractors, less what is needed to settle claims against them. What a firm cannot explain is what to settle first; your subcontract says how much you may hold back.") : null);
   }
@@ -560,6 +560,7 @@ function showAbout() {
       el("h3", {}, "What it cannot see"),
       el("ul", {},
         el("li", {}, "Hours that were never filed, or cash that changed hands. It checks what was sworn, not what happened."),
+        el("li", {}, "Who hired whom. Many public jobs have ", out(`${SENATE}/GMU/101`, "separate main contractors"), " for plumbing, heating and electrical work, and each answers only for the firms it hired. A job's total covers them all."),
         el("li", {}, "The latest weeks. Payrolls are due every thirty days, so about half of a week's lines are here after two weeks, and nine in ten after two months. A job shows the last week each firm has filed."),
         el("li", {}, "Whether benefits were paid, unless they are part of the hourly rate. A line can pay the right wage and still lack them. Nor daily overtime within a 40-hour week, or Sunday and holiday rates. Real shortfalls can be larger."),
         el("li", {}, "Contracts for services (Article 9 of the Labor Law). They are not judged."),
@@ -567,7 +568,7 @@ function showAbout() {
       el("h3", {}, "What happens to what you type"),
       el("p", {}, "What you type and the answers you record are never sent anywhere. The results come in files that each hold several firms or many projects. Whoever hosts this page sees which files your browser reads, and by putting them together could often work out the firm. If that matters to you, run the program on your own computer. A link to the State carries the firm's name there. There is no account, no cookie, no tracking and no code from anyone else."),
       el("h3", {}, "Why the main contractor should look"),
-      el("p", {}, "If a subcontractor pays too little, the main contractor is ", out(`${SENATE}/LAB/223`, "responsible"),
+      el("p", {}, "If a subcontractor pays too little, the main contractor that hired it is ", out(`${SENATE}/LAB/223`, "responsible"),
         " for the wages, the interest and the penalty, whether it knew or not. In one case the State's hearing officer ",
         out("https://statistics.labor.ny.gov/legal/adjudication/pdf/public-work/leo-construction-report-recommendation.pdf", "held three main contractors responsible"),
         " for shortfalls of $66.68, $255.08, $533.91 and $1,108.29. The rules let it reduce the penalty for a contractor who, among other things, ",
