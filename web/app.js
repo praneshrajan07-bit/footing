@@ -416,8 +416,14 @@ function summary(body, who) {
     closed, el("p", {}, rest));
 }
 
+// Counts the pages asked for. An answer that arrives after a newer page was asked for is dropped,
+// or a person clicking quickly could read the wrong firm.
+let turn = 0;
+
 async function showProject(key) {
+  const mine = turn;
   const body = await find("project", key);
+  if (mine !== turn) return;
   const title = HIDE ? name(key, "Project") : body.name || `Project ${key}`;
   document.title = `${title}: Footing`;
   const flagged = body.firms.filter((f) => f.short || f.ask);
@@ -459,7 +465,9 @@ async function showProject(key) {
 }
 
 async function showFirm(id) {
+  const mine = turn;
   const body = await find("firm", id);
+  if (mine !== turn) return;
   document.title = `${name(body.firm)}: Footing`;
   answer.replaceChildren(
     el("h2", {}, name(body.firm)),
@@ -688,6 +696,7 @@ let stats;
 async function route() {
   const [, page, given] = location.hash.split("/");
   const id = from(given);
+  const mine = ++turn;
   const inside = page && page !== "";
   for (const part of [$("ask").querySelector("h1"), $("ask").querySelector(".lead"), $("example")]) part.hidden = Boolean(inside);
   document.title = "Footing: check the payroll you answer for";
@@ -697,9 +706,11 @@ async function route() {
     else if (page === "list") await showList();
     else if (page === "about") showAbout();
     else { answer.replaceChildren(); return; }
+    if (mine !== turn) return;
     answer.focus({ preventScroll: true });
     scrollTo(0, 0);
   } catch (problem) {
+    if (mine !== turn) return;
     answer.replaceChildren(el("p", { cls: "note" }, problem.message === "missing"
       ? "Nothing has been filed there in the weeks checked. Look for another name or number above."
       : "The answers could not be loaded. Check that the page is still being served, then try again."));
