@@ -41,7 +41,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from functools import cached_property
+from functools import cached_property, lru_cache
 from math import floor
 
 CENT = 0.011  # filings round half-cents either way
@@ -98,7 +98,7 @@ def family(trade: str) -> str:
     return trade.split(" - ")[0]
 
 
-@dataclass
+@dataclass(slots=True)
 class Line:
     trade: str | None
     counties: tuple[str, ...]
@@ -112,7 +112,7 @@ class Line:
     homes: bool = False  # the State lists residential work for this project, so those wages count too
 
 
-@dataclass
+@dataclass(slots=True)
 class Verdict:
     kind: str  # right | clear | ask | short | unknown
     why: str = ""
@@ -131,6 +131,7 @@ class Law:
         # The days on which any wage changes. Between two of them the law stands still.
         self._changes = sorted({w["from"] for es in data["counties"].values() for e in es for w in e["wages"]})
         self._pattern: dict = {}
+        self._entries: dict = {}
         self._place: dict = {}
         self._listed: dict | None = None
         self._benefits: dict = {}
@@ -147,21 +148,24 @@ class Law:
 
     def place(self, trade: str, counties: tuple[str, ...], week_ending: date, homes: bool = False) -> "Place":
         """All the State lists for this family of trades where the work was done, in that week."""
-        pattern, on = self.pattern(trade), week_ending.isoformat()
-        on = max((d for d in self._changes if d <= on), default=on)
+        pattern = self.pattern(trade)
         only_homes = "Residential" in trade  # small dwellings have wages of their own, on pages of their own
-        counties = tuple(sorted(counties))
-        key = (pattern, only_homes, homes, counties, on)
-        if key not in self._place:
+        where = (pattern, only_homes, homes, tuple(sorted(counties)))
+        if where not in self._entries:
             found = []
-            for c in counties:
+            for c in where[3]:
                 here = [e for e in self.data["counties"].get(c, [])
                         if ("Residential" in e["title"]) == only_homes or (homes and "Residential" in e["title"])]
                 mine = [e for e in here if pattern and re.match(pattern, e["title"])]
                 others = {t for e in mine for t in e["refers_to"]}
                 found += [(c, e) for e in here if e in mine or any(e["title"].startswith(t) for t in others)]
-            self._place[key] = Place(found, on)
-        return self._place[key]
+            # The days on which one of these wages changes. Between two of them the law stands still.
+            self._entries[where] = found, sorted({w["from"] for _, e in found for w in e["wages"]})
+        found, changes = self._entries[where]
+        on = max((d for d in changes if d <= week_ending.isoformat()), default="")
+        if (where, on) not in self._place:
+            self._place[where, on] = Place(found, on)
+        return self._place[where, on]
 
     def lowest(self, trade: str, county: str, week_ending: date) -> tuple | None:
         """The trade title and amount of the lowest wage in one county, without all the rest."""
@@ -480,6 +484,7 @@ def _innocent(line: Line, wage: float, overtime: float, total: dict, weeks: int,
     return None
 
 
+@lru_cache(maxsize=None)
 def holidays(week_ending: date) -> int:
     """How many of the days off that construction agreements commonly name fall in this week."""
     def nth(month, weekday, n):  # the n-th such weekday of the month; -1 is the last

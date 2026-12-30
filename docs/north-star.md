@@ -14,7 +14,7 @@
 2. Doubt the program before the firm.
 3. Show the sum, not a score. Every finding can be repeated on a calculator from the numbers beside it.
 4. Say what cannot be seen as plainly as what can.
-5. Speak to the firm first. The first thing to do with a finding is to ask.
+5. Ask first. A sworn form can be wrong where the pay was right, so the first thing to do with a finding is to ask the firm.
 
 **Values.** Not for sale, whatever it would win:
 

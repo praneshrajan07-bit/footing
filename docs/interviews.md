@@ -8,7 +8,7 @@ Prepared, not sent. No name of a person is here on purpose. The aim is to learn 
 2. **Three subcontractors' bookkeepers.** They can say why a form looks wrong when the pay was right. They will decide whether the questions are useful or a nuisance.
 3. **Two public owners who must review payrolls:** a school district's business official and a town or county public works office.
 4. **The New York Foundation for Fair Contracting,** which already reads payrolls by hand.
-5. **One New York lawyer for wage law on public work,** for one paid hour: is what the page says safe to publish with firms' names on it?
+5. **One New York lawyer for wage law on public work,** for one paid hour: is what the page says safe to publish with firms' names on it, and which contracts fall under Article 9 or other laws that this program should leave alone?
 6. **One surety underwriter,** who insures contractors against exactly this.
 
 ## The message
@@ -40,6 +40,7 @@ Do not put a finding about a subcontractor in the first message. Say it only to 
 |---|---|
 | Three of five have held money back over payroll in the past year | The problem is real. Go on |
 | Three of five look up a second job without being asked | The product is right. Ask for $99 a month there and then |
+| They record an answer and come back to it | What they add is worth keeping, and it is the one part nobody can rebuild |
 | "We only care when the State calls" from four of five | The main contractor is not the first buyer. Go to the public owners |
 | The bookkeepers say most questions are noise | Cut the questions to the kinds they acted on |
 | The lawyer says names are unsafe | Show a firm only to those on its job, after a login |

@@ -27,6 +27,7 @@ Then, to find innocent readings that one line alone cannot show:
 """
 from __future__ import annotations
 
+import gc
 import hashlib
 import json
 import re
@@ -128,6 +129,7 @@ NOT_READ = "the State's record of this project has not been read yet"
 def judge(rows, law: Law, counties: dict, projects: dict):
     """Verdict for every line in force. Returns [(row, verdict, same rate as before)], how many
     lines are older than this edition of the law, and what the record says as a whole."""
+    gc.disable()  # millions of small objects and no loops among them: looking for loops took most of the time
     known, judged, too_early = Known(), [], 0
     starts = law.starts.isoformat()
     for r in rows:
