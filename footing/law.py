@@ -40,7 +40,7 @@ _JOB = re.compile(r"^\s*JOB DESCRIPTION\s+(\S.*?)(?:\s+DISTRICT\s+(\d+))?(?:\s+\
 _SHARE = re.compile(r"(?<![\d.])(\d{2}(?:\.\d+)?)\s*%\s*of\b", re.I)
 _OT_CODES = re.compile(r"See\s*\(([^)]*)\)\s*on\s*OVERTIME PAGE", re.I)
 
-_DEDUCT = re.compile(r"deduct", re.I)
+_DEDUCT = re.compile(r"deduct|subtract", re.I)
 # "$ 34.30 plus 1.30*": paid for every hour on top of the wage, and never multiplied for overtime.
 _ADD_ON = re.compile(r"(?:\bplus|\+)\s*\$?\s*(\d{1,2}\.\d{2})(?![\d%])", re.I)
 

@@ -25,7 +25,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import jobs, record
-from .build import WEEK, _in_the_record, judge, load_law
+from .build import _in_the_record, judge, load_law
 from .check import FULL_WEEK, Law, add_up, check
 
 SEED = 2026
@@ -102,11 +102,7 @@ def prove(root: Path, say=print) -> dict:
             if made is None:
                 continue
             tried += 1
-            before = known._crew(r, line, line.week_ending - WEEK)
-            merged = made.straight_hours > FULL_WEEK and known.crew[before] > 0
-            known.crew[before] -= merged  # two weeks on one line: this worker is missing from the week before
             kinds[verdict(r, replace(made, week_pay=0.0), known, law)] += 1
-            known.crew[before] += merged
             if tried == SAMPLE:
                 break
         found["mistakes"][name] = dict(tried=tried, **kinds)

@@ -25,12 +25,13 @@ firm, not findings. Such a line is "ask", and `why` says which question:
     trade        the rate is exactly the wage listed for another trade in the same county
     benefits     the overtime rate is time and a half of a wage, without the cash benefits
     overtime     the overtime rate does not show the half on top, though the total is enough
-    forty        more than 40 hours at the ordinary rate, though the total is enough
+    forty        more than 40 hours at the ordinary rate: two weeks on one line, holiday pay, or
+                 overtime that was not paid. The form cannot say which, so it is never a finding
     rate         a rate below every listed wage, though the total is enough
     week         the form's total pay for the week is enough, though its rates are not
     slip         a number seems to stand in the wrong box, or to be one digit off
     box          no more than 40 hours in all, so the "overtime" may be ordinary time
-    holiday      the hours above 40 may be a paid holiday in that week
+    corrected    the same hours and pay are also filed at a lawful rate (decided in build.py)
 
 The other verdicts: "right" (equal to the law to the cent), "clear" (nothing below the law on
 its face) and "unknown" (the public record or this program cannot decide, and why).
@@ -41,7 +42,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from functools import cached_property, lru_cache
+from functools import cached_property
 from math import floor
 
 CENT = 0.011  # filings round half-cents either way
@@ -340,8 +341,8 @@ class Place:
                              "a step of the State's apprentice scale for this trade")
 
 
-def check(line: Line, law: Law, weeks: int = 1) -> Verdict:
-    """The verdict on one line. `weeks` is how many weeks it may cover (build.py knows)."""
+def check(line: Line, law: Law) -> Verdict:
+    """The verdict on one line."""
     if not law.in_force(line.week_ending):
         return Verdict("unknown", "this edition of the wage schedule does not cover that week")
     if not line.trade:
@@ -366,7 +367,7 @@ def check(line: Line, law: Law, weeks: int = 1) -> Verdict:
     else:
         wage, overtime, premium_base = place.lowest["rate"], place.lowest_overtime, place.premium_base
         lowest = place.lowest
-    doubts = _doubts(line, wage, premium_base, weeks)
+    doubts = _doubts(line, wage, premium_base)
     if sum(d["owed"] for d in doubts) < TOO_LITTLE_TO_RAISE:
         match = None if line.apprentice else place.exactly(line)
         return Verdict("right", law=match) if match else Verdict("clear", law=lowest)
@@ -375,32 +376,31 @@ def check(line: Line, law: Law, weeks: int = 1) -> Verdict:
     slip = _slip(line, place, law.benefits(line.counties))
     if slip:
         return Verdict("ask", "slip", law=dict(lowest, label=slip), **found)
-    total = add_up(line, wage, overtime, weeks)
-    if not line.apprentice:
+    total = add_up(line, wage, overtime)
+    if not line.apprentice and [d["rule"] for d in doubts] != ["FORTY"]:
         learner = place.learner(line.straight_rate, line.overtime_rate if line.overtime_hours else 0)
-        if learner and explains(line, learner, total, weeks):
+        if learner and explains(line, learner, total):
             return Verdict("ask", "title", law=learner, **found)
         if low_rate:
             if round(100 * line.straight_rate) in place.printed:
                 return Verdict("unknown", "the State prints this amount for the trade, and this program cannot tell what for")
             other = law.elsewhere(line)
-            other = other if other and _lawful_at(line, other[1], weeks) else None
+            other = other if other and _lawful_at(line, other[1]) else None
             if other and not is_round(line.straight_rate):
                 return Verdict("ask", other[0], law=other[1], **found)
             learner = place.just_above_a_step(line.straight_rate)
-            if learner and explains(line, learner, total, weeks):
+            if learner and explains(line, learner, total):
                 return Verdict("ask", "title", law=learner, **found)
 
     if total["missing"] < TOO_LITTLE_TO_RAISE:
         bare = None if line.apprentice else place.overtime_without_benefits(line)
         if doubts[0]["rule"] == "PREMIUM" and bare:
             return Verdict("ask", "benefits", law=bare, **found)
-        return Verdict("ask", {"BASE": "rate", "PREMIUM": "overtime", "FORTY": "forty"}[doubts[0]["rule"]], law=lowest, **found)
-    why = _innocent(line, wage, overtime, total, weeks)
+        why = "forty" if _weeks(line) == 2 else {"BASE": "rate", "PREMIUM": "overtime"}[doubts[0]["rule"]]
+        return Verdict("ask", why, law=lowest, **found)
+    why = _innocent(line, wage, overtime, total)
     if why:
         return Verdict("ask", why, law=lowest, total=total, **found)
-    if [d["rule"] for d in doubts] == ["FORTY"] and not line.apprentice and line.overtime_hours and place.exactly(line):
-        return Verdict("ask", "forty", law=lowest, **found)  # both rates are right to the cent; the hours may be in the wrong box
     if not line.apprentice and low_rate and other:  # a round amount: likelier a coincidence, so it comes last
         return Verdict("ask", other[0], law=other[1], **found)
     if line.week_pay > total["paid"]:  # the form's own total is higher than its rates add up to: count that
@@ -408,9 +408,9 @@ def check(line: Line, law: Law, weeks: int = 1) -> Verdict:
     return Verdict("short", owed=total["missing"], law=lowest, total=total, **found)
 
 
-def add_up(line: Line, wage: float, overtime: float, weeks: int = 1) -> dict:
+def add_up(line: Line, wage: float, overtime: float) -> dict:
     """What the line pays, and the least it may pay if these are the lowest lawful rates."""
-    late = max(0.0, line.straight_hours - FULL_WEEK * weeks)
+    late = max(0.0, line.straight_hours - FULL_WEEK * _weeks(line))
     ordinary = line.straight_hours - late
     late += line.overtime_hours
     paid = line.straight_hours * line.straight_rate + line.overtime_hours * line.overtime_rate
@@ -429,17 +429,22 @@ def at_least(amount: float) -> float:
     return floor(amount * 100 + 1e-6) / 100
 
 
-def explains(line: Line, learner: dict, total: dict, weeks: int) -> bool:
+def _weeks(line: Line) -> int:
+    """More than 40 ordinary hours may be two weeks on one line, so the least counts what two would allow."""
+    return 2 if line.straight_hours > FULL_WEEK + CENT else 1
+
+
+def explains(line: Line, learner: dict, total: dict) -> bool:
     """Would an apprentice's title explain most of what is missing? What would still be, goes in `still`."""
-    still = add_up(line, learner["rate"], 1.5 * learner["rate"] - 0.5 * learner["outside"], weeks)["missing"]
+    still = add_up(line, learner["rate"], 1.5 * learner["rate"] - 0.5 * learner["outside"])["missing"]
     learner["still"] = still if still >= TOO_LITTLE_TO_RAISE else 0.0
     return still < max(TOO_LITTLE_TO_RAISE, total["missing"] / 2)
 
 
-def _lawful_at(line: Line, law: dict, weeks: int) -> bool:
+def _lawful_at(line: Line, law: dict) -> bool:
     """Would the line be lawful if this entry of the schedule were the right one?"""
     overtime = 1.5 * law["rate"] - 0.5 * law["outside"]
-    return add_up(line, law["rate"], overtime, weeks)["missing"] < TOO_LITTLE_TO_RAISE
+    return add_up(line, law["rate"], overtime)["missing"] < TOO_LITTLE_TO_RAISE
 
 
 def _slip(line: Line, place: Place, benefits: set[int]) -> str | None:
@@ -475,43 +480,18 @@ def _one_digit_off(a: float, b: float) -> bool:
     return len(a) == len(b) and sum(x != y for x, y in zip(a, b)) == 1 and abs(float(a) - float(b)) > 0.05
 
 
-def _innocent(line: Line, wage: float, overtime: float, total: dict, weeks: int) -> str | None:
+def _innocent(line: Line, wage: float, overtime: float, total: dict) -> str | None:
     """An innocent reading of a line whose sum is too small, if its own numbers support one."""
     # The State tells filers that this total is for this project only, so at its word the pay is enough.
     if line.week_pay >= total["least"] - 0.5:
         return "week"
-    if (line.overtime_hours > 0 and line.straight_hours + line.overtime_hours <= FULL_WEEK * weeks + CENT
+    if (line.overtime_hours > 0 and line.straight_hours + line.overtime_hours <= FULL_WEEK * _weeks(line) + CENT
             and line.overtime_rate >= wage - CENT and (line.straight_rate >= wage - CENT or not line.straight_hours)):
         return "box"
-    days_off = holidays(line.week_ending)
-    if days_off and FULL_WEEK < line.straight_hours <= FULL_WEEK + 8 * days_off:
-        paid_day_off = Line(line.trade, line.counties, line.week_ending, FULL_WEEK, line.overtime_hours,
-                            line.straight_rate, line.overtime_rate)
-        if add_up(paid_day_off, wage, overtime)["missing"] < TOO_LITTLE_TO_RAISE:
-            return "holiday"
     return None
 
 
-@lru_cache(maxsize=None)
-def holidays(week_ending: date) -> int:
-    """How many of the days off that construction agreements commonly name fall in this week."""
-    def nth(month, weekday, n):  # the n-th such weekday of the month; -1 is the last
-        first = date(day.year, month, 1)
-        found = [first + timedelta(d) for d in range(31)
-                 if (first + timedelta(d)).month == month and (first + timedelta(d)).weekday() == weekday]
-        return found[n - 1] if n > 0 else found[n]
-    count = 0
-    for back in range(7):
-        day = week_ending - timedelta(days=back)
-        thanksgiving = nth(11, 3, 4)
-        named = {date(day.year, 1, 1), nth(1, 0, 3), nth(2, 0, 3), nth(5, 0, -1), date(day.year, 6, 19), date(day.year, 7, 4),
-                 nth(9, 0, 1), nth(10, 0, 2), nth(11, 0, 1) + timedelta(1), date(day.year, 11, 11),
-                 thanksgiving, thanksgiving + timedelta(1), date(day.year, 12, 24), date(day.year, 12, 25), date(day.year, 12, 31)}
-        count += day in named
-    return count
-
-
-def _doubts(line: Line, base: float, premium_base: float, weeks: int = 1) -> list[dict]:
+def _doubts(line: Line, base: float, premium_base: float) -> list[dict]:
     """The rules this line breaks on its face if the worker's lawful base wage is only `base`.
 
     BASE     the ordinary rate is below it. Benefits come on top and cannot stand in for wages.
@@ -529,7 +509,7 @@ def _doubts(line: Line, base: float, premium_base: float, weeks: int = 1) -> lis
     if line.overtime_hours > 0 and ot < start + half - CENT:
         out.append(dict(rule="PREMIUM", hours=line.overtime_hours, paid=ot, least=start + half,
                         owed=at_least((start + half - ot) * line.overtime_hours)))
-    if line.straight_hours > FULL_WEEK * weeks + CENT:
-        extra = line.straight_hours - FULL_WEEK * weeks
+    if line.straight_hours > FULL_WEEK + CENT:
+        extra = line.straight_hours - FULL_WEEK
         out.append(dict(rule="FORTY", hours=extra, paid=st, least=start + half, owed=at_least(extra * half)))
     return out

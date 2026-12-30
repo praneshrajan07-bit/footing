@@ -15,7 +15,7 @@ from pathlib import Path
 
 from footing import jobs, memory, record, serve
 from footing.build import answer, judge, load_law, shard, slug, write
-from footing.check import Law, Line, at_least, check, holidays
+from footing.check import Law, Line, at_least, check
 from footing.law import read_schedule
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -56,6 +56,10 @@ class TheLaw(unittest.TestCase):
         self.assertTrue(place.all_read)
         self.assertTrue(any(w["title"].startswith("Laborer") for w in place.wages))
 
+    def test_what_is_left_out_before_overtime(self):
+        """Dutchess, page 504: "Subtract $4.50 to calculate overtime premium". Reading only "deduct" accused a lawful firm."""
+        self.assertTrue(any(e["outside_premium"] == 4.5 for e in LAW.data["counties"]["Dutchess"] if e["title"].startswith("Laborer")))
+
     def test_least_wage_is_never_above_the_one_read_by_hand(self):
         """People who had not seen this program read the State's pages for these real cases. A least
         wage above theirs could accuse the innocent; one below can only miss something."""
@@ -93,8 +97,8 @@ class OneLine(unittest.TestCase):
         self.assertEqual(v.kind, "short")
         self.assertEqual(v.owed, 48.79)  # 2 x 48.19 + 10 x 72.285 - (2 x 45.32 + 10 x 67.98), rounded down
         self.assertEqual(v.law["page"], 1696)  # where the wage is printed; the entry begins on 1695
-        v = check(line(st=50, rate=48.19), LAW)  # ten hours without the half on top
-        self.assertEqual((v.kind, v.owed), ("short", 240.95))
+        v = check(line(st=48, rate=43.21), LAW)  # the hours above 40 may be a second week: only the rate counts
+        self.assertEqual((v.kind, v.owed), ("short", 239.04))
 
     def test_enough_in_total_is_a_question_not_a_finding(self):
         self.assertEqual(self.verdict(st=48, rate=90.00), "ask forty")
@@ -123,17 +127,15 @@ class OneLine(unittest.TestCase):
         self.assertEqual(self.verdict(st=7, rate=43.21, week_pay=2100.0), "ask week")  # the State asks for this project's pay only
         self.assertEqual(self.verdict(st=40, rate=11.57), "ask slip")  # below the minimum wage for any work
         self.assertEqual(self.verdict(st=8, ot=16, rate=49.0, ot_rate=49.0), "ask box")
-        self.assertEqual(self.verdict(st=48, ot=1, rate=48.19, week="2026-11-14"), "ask holiday")  # Veterans Day
-        self.assertEqual(self.verdict(st=48, rate=48.19, week="2026-11-14"), "ask holiday")
-        self.assertEqual(self.verdict(st=48, rate=48.19, week="2026-09-26"), "short")  # no holiday
+        self.assertEqual(self.verdict(st=80, rate=48.19), "ask forty")
 
     def test_an_apprentice_is_judged_by_the_apprentice_scale(self):
         self.assertEqual(self.verdict(st=40, rate=31.45, apprentice=True), "clear")
         self.assertEqual(self.verdict(st=40, rate=14.00, apprentice=True), "ask slip")
         v = check(line(st=40, rate=43.21, week_pay=1800.0), LAW)  # the form's own total is higher: count that
         self.assertEqual((v.kind, v.owed), ("short", 127.6))
-        v = check(line(st=48, ot=0, rate=40.05), LAW)  # an apprentice's rate, and eight hours without the half
-        self.assertEqual((v.kind, v.why, v.law["still"]), ("ask", "title", 160.2))
+        v = check(line(st=40, ot=8, rate=40.05, ot_rate=55.0), LAW)  # an apprentice's rate, and too little on overtime
+        self.assertEqual((v.kind, v.why, v.law["still"]), ("ask", "title", 40.6))
 
     def test_what_it_cannot_judge(self):
         for why, k in {
@@ -147,18 +149,10 @@ class OneLine(unittest.TestCase):
     def test_small_dwellings_have_wages_of_their_own(self):
         self.assertEqual(self.verdict(trade="Laborer - Residential", county="Onondaga", st=40, rate=24.40), "right")
 
-    def test_two_weeks_on_one_line(self):
-        self.assertEqual(check(line(st=80, rate=48.19), LAW).kind, "short")
-        self.assertEqual(check(line(st=80, rate=48.19), LAW, weeks=2).kind, "right")
-
     def test_a_pennys_difference_is_no_claim(self):
         self.assertEqual(self.verdict(st=40, rate=48.18), "right")
         self.assertEqual(at_least(35.8775), 35.87)
         self.assertEqual(at_least(12.00), 12.00)
-
-    def test_holidays(self):
-        self.assertEqual([holidays(date.fromisoformat(d)) for d in
-                          ("2026-07-04", "2026-09-12", "2026-09-19", "2026-11-07", "2026-11-28", "2026-12-26")], [1, 1, 0, 1, 2, 2])
 
 
 class TheWholeRecord(unittest.TestCase):
@@ -216,17 +210,19 @@ class TheWholeRecord(unittest.TestCase):
         own_scale = ("Low", "2026000001", "2026-05-02", 52.04, {})  # 70% of it is 36.43
         self.assertEqual(self.kinds(low, own_scale, *self.HONEST)[0], "ask title")
 
-    def test_two_weeks_unless_the_firm_filed_the_next_one(self):
-        two = ("Low", "2026000001", "2026-09-19", 48.19, dict(st_hours=80.0))
-        self.assertEqual(self.kinds(two, *self.HONEST)[0], "ask forty")
-        mate = [("Low", "2026000001", w, 48.19, dict(week_pay=n)) for w, n in (("2026-09-12", 1), ("2026-09-19", 2))]
-        self.assertEqual(self.kinds(two, *mate, *self.HONEST)[0], "ask forty")  # one person fewer the week before
-        self.assertEqual(self.kinds(two, *mate, ("Low", "2026000001", "2026-09-12", 48.19, {}), *self.HONEST)[0], "short")
+    def test_a_corrected_form_is_not_held_against_the_firm(self):
+        low = ("Low", "2026000001-1", "2026-09-19", 43.21, dict(week_pay=1500.0))
+        self.assertEqual(self.kinds(low, *self.HONEST)[0], "short")
+        self.assertEqual(self.kinds(low, ("Low", "2026000001-2", "2026-09-19", 48.19, dict(week_pay=1500.0)), *self.HONEST)[0], "ask corrected")
 
+    def test_round_rates_cast_doubt_too_where_the_same_wage_is_listed(self):
+        low = [(f"Low {n}", "2026000001", "2026-09-19", 47.5, {}) for n in range(3)]
+        self.assertTrue(all(k.startswith("unknown several firms") for k in self.kinds(*low, *self.HONEST)[:3]))
 
     def test_a_payroll_filed_twice_is_counted_once(self):
         low = ("Low", "2026000001", "2026-09-19", 43.21, dict(week_pay=1200.5))
-        judged, early, _ = judge(self.rows(low, low, *self.HONEST), LAW, COUNTIES, self.JOBS)
+        again = ("Low", "2026000001-4", "2026-09-19", 43.21, dict(week_pay=1200.5, st_hours=39.5))  # another contract number
+        judged, early, _ = judge(self.rows(low, again, *self.HONEST), LAW, COUNTIES, self.JOBS)
         with tempfile.TemporaryDirectory() as t:
             stats = write(judged, early, LAW, dict(published="2026-12-01T00:00:00", fingerprint="0" * 64), Path(t))
             firm = answer(Path(t), "firm", slug("Low"))

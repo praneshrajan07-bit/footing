@@ -13,7 +13,7 @@ to doubt this program before it doubts a firm:
   of the page, and a contractor who swore to it.
 * If three or more firms file the very same rate and it looks too low, the likeliest mistake is
   in this program's reading of the law. Those lines become "unknown". (Round amounts such as
-  $25.00 are counted county by county, because unrelated firms do pick those by themselves.)
+  $25.00 are counted only among firms under the same listed wage, because others pick those too.)
 * If a third or more of the firms filing a specialty in a county look short, the program is
   more likely wrong about that specialty than all of them are. Those lines become "unknown".
 
@@ -22,8 +22,7 @@ Then, to find innocent readings that one line alone cannot show:
 * The rate is what this firm, or another firm under the same listed wages, files for apprentices.
 * The rate is exactly 80% (or another common step) of what the firm pays, or paid before this
   edition of the law, to its journeyworkers in the same trade.
-* More than 40 ordinary hours may be two weeks on one line, unless as many people were filed at
-  that rate on that project the week before. Then nobody's week is missing.
+* The same hours and the same pay are also filed at a lawful rate: the form was corrected.
 """
 from __future__ import annotations
 
@@ -34,18 +33,17 @@ import re
 import sys
 import time
 from collections import Counter, defaultdict
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 
 from . import jobs, record
-from .check import CENT, COMMON_STEPS, FULL_WEEK, Law, Line, Verdict, check, explains, family, is_round
+from .check import CENT, COMMON_STEPS, Law, Line, Verdict, check, explains, family, is_round
 
 KINDS = ("right", "clear", "ask", "short", "unknown")
 FLAGGED = ("ask", "short")
 SAME_RATE_FIRMS = 3
 DOUBTFUL_SHARE = 1 / 3
 NEAR_THE_LAW = 0.9  # last year's journeyworker wage lies this close to this year's, or is none
-WEEK = timedelta(days=7)
 
 
 def load_law(folder: Path) -> tuple[Law, dict]:
@@ -72,7 +70,7 @@ class Known:
         self.journey_before = defaultdict(set)  # the same, journeyworkers only
         self.journey_now = defaultdict(set)  # lawful rates of journeyworkers since
         self.learners = defaultdict(lambda: defaultdict(set))  # (trade, rate) -> firm -> counties
-        self.crew = Counter()  # (firm, project, trade, rate, week) -> people filed
+        self.lawful = set()  # weeks of work filed at a lawful rate, by hours and pay
         self.unread = set()  # projects with something to say about them, not yet read at the State
 
     def as_filed(self, r: dict, line: Line, before_law: bool) -> None:
@@ -83,22 +81,14 @@ class Known:
             self.rates_before[who].add(rate)
             if not r["apprentice"]:
                 self.journey_before[who].add(rate)
-        else:
-            self.crew[self._crew(r, line, line.week_ending)] += 1
 
     def as_judged(self, r: dict, line: Line, v: Verdict) -> None:
+        if v.kind in ("right", "clear") and r["week_pay"]:
+            self.lawful.add(_same_work(r))
         if v.kind == "right":
             self.confirmed[_entry(v.law)].add(r["firm"])
         if v.kind in ("right", "clear") and not line.apprentice:
             self.journey_now[(r["firm"], family(r["trade"]))].add(line.straight_rate)
-
-    @staticmethod
-    def _crew(r: dict, line: Line, week: date) -> tuple:
-        return r["firm"], r["project"], line.trade, line.straight_rate, week
-
-    def may_be_two_weeks(self, r: dict, line: Line) -> bool:
-        now, before = (self.crew[self._crew(r, line, week)] for week in (line.week_ending, line.week_ending - WEEK))
-        return line.straight_hours > FULL_WEEK + CENT and now > before
 
     def apprentice_rate(self, r: dict, line: Line, v: Verdict, law: Law) -> str | None:
         """Words for why this rate is an apprentice's, if the record says so."""
@@ -178,13 +168,12 @@ def _in_the_record(r: dict, line: Line, v: Verdict, known: Known, law: Law, proj
         return Verdict("unknown", NOT_READ if key else NO_SUCH_PROJECT)
     if project["article"] != 8:
         return Verdict("unknown", NO_SUCH_PROJECT)
-    if known.may_be_two_weeks(r, line):
-        two = check(line, law, weeks=2)
-        v = two if two.kind in FLAGGED else Verdict("ask", "forty", doubts=v.doubts, law=v.lowest, lowest=v.lowest)
+    if v.kind == "short" and _same_work(r) in known.lawful:
+        v = Verdict("ask", "corrected", doubts=v.doubts, law=v.lowest, lowest=v.lowest)
     if v.kind == "short" and not line.apprentice and line.straight_rate < v.lowest["rate"] - CENT:
         label = known.apprentice_rate(r, line, v, law)
         as_learner = dict(v.law, label=label, rate=line.straight_rate, outside=0.0)
-        if label and explains(line, as_learner, v.total, 1):
+        if label and explains(line, as_learner, v.total):
             v = Verdict("ask", "title", doubts=v.doubts, lowest=v.lowest, law=as_learner)
     for entry in (v.law, v.lowest):
         others = known.confirmed[_entry(entry)] - {r["firm"]}
@@ -192,6 +181,10 @@ def _in_the_record(r: dict, line: Line, v: Verdict, known: Known, law: Law, proj
         if not others:
             return Verdict("unknown", "no other firm's payroll confirms this program's reading of that page")
     return v
+
+
+def _same_work(r: dict) -> tuple:
+    return r["firm"], record.project_key(r["project"]) or r["project"], r["week"], r["trade"], r["st_hours"], r["ot_hours"], r["week_pay"]
 
 
 def _entry(law: dict) -> tuple:
@@ -204,7 +197,7 @@ def _rate_key(line: Line, v: Verdict) -> tuple:
     if not low and not line.overtime_hours:
         return ("hours", id(v))
     rate = round(line.straight_rate if low else line.overtime_rate, 2)
-    return low, family(line.trade), rate, line.counties if is_round(rate) else "anywhere"
+    return low, family(line.trade), rate, (v.lowest["title"], v.lowest["rate"]) if is_round(rate) else "anywhere"
 
 
 def shard(key: str) -> str:
@@ -251,18 +244,26 @@ def write(judged, too_early: int, law: Law, seal: dict, out: Path) -> dict:
         total[v.kind] += 1
         if v.kind == "unknown":
             reasons[v.why] += 1
-        owed = v.owed
+        key = record.project_key(r["project"])
+        _add(firms[r["firm"]], r, v, key)
+        if key:
+            _add(projects[key], r, v, r["firm"])
         if v.kind in FLAGGED:
-            same = (r["firm"], r["project"], r["week"], r["trade"], r["st_rate"], r["ot_rate"],
-                    r["st_hours"], r["ot_hours"], r["week_pay"], v.kind)
+            # The same pay for the same week on one project is one person's, even when it is filed twice, with
+            # other hours, or under several contract numbers. "At least" counts it once, at its largest.
+            pay = r["week_pay"] or (r["st_hours"], r["ot_hours"], r["project"])
+            same = r["firm"], key or r["project"], r["week"], r["trade"], r["st_rate"], r["ot_rate"], pay, v.kind, v.why
             group = groups.setdefault(same, [r, v, kept, 0])
             group[3] += 1
-            if group[3] > 1:  # two workers alike, or one filed twice: "at least" counts it once
-                owed = 0.0
+            if (v.owed, _at_stake(v)) > (group[1].owed, _at_stake(group[1])):
+                group[:3] = r, v, kept
+    for r, v, _, _ in groups.values():
         key = record.project_key(r["project"])
-        _add(firms[r["firm"]], r, v, key, owed)
+        firms[r["firm"]]["owed"] += v.owed
         if key:
-            _add(projects[key], r, v, r["firm"], owed)
+            firms[r["firm"]]["inside"][key][3] += v.owed
+            projects[key]["owed"] += v.owed
+            projects[key]["inside"][r["firm"]][3] += v.owed
 
     by_firm, by_project = defaultdict(list), defaultdict(list)
     for r, v, kept, times in groups.values():
@@ -311,17 +312,20 @@ def write(judged, too_early: int, law: Law, seal: dict, out: Path) -> dict:
     return stats
 
 
+def _at_stake(v: Verdict) -> float:
+    return sum(d["owed"] for d in v.doubts)
+
+
 def _tally() -> dict:
     return dict(lines=0, kinds=Counter(), unsure=Counter(), owed=0.0, name="", agency="",
                 first="9999", last="", inside=defaultdict(lambda: [0, 0, 0, 0.0, "", "", 0]))
 
 
-def _add(t: dict, r: dict, v: Verdict, inside: str, owed: float) -> None:
+def _add(t: dict, r: dict, v: Verdict, inside: str) -> None:
     t["lines"] += 1
     t["kinds"][v.kind] += 1
     if v.kind == "unknown":
         t["unsure"][v.why] += 1
-    t["owed"] += owed
     t["first"], t["last"] = min(t["first"], r["week"]), max(t["last"], r["week"])
     t["name"] = t["name"] or r["project_name"]
     t["agency"] = t["agency"] or r["agency"]
@@ -330,7 +334,6 @@ def _add(t: dict, r: dict, v: Verdict, inside: str, owed: float) -> None:
         c[0] += 1
         c[1] += v.kind == "short"
         c[2] += v.kind == "ask"
-        c[3] += owed
         c[4] = c[4] or r["project_name"]
         c[5] = max(c[5], r["week"])
         c[6] += v.kind != "unknown"

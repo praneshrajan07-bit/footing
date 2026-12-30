@@ -70,7 +70,7 @@ function name(real, kind = "Firm") {
 
 const BOOK = "footing.answers";
 const RESULTS = { asked: "Asked, no answer yet", explained: "The firm explained it", corrected: "The form was wrong and is corrected", paid: "The workers were paid the difference" };
-const REOPENED = "The question was opened again"; // an entry like any other: nothing is ever erased
+// Nothing is ever erased. Asking again about lines that were settled opens them again.
 
 // For each job and firm, every entry in the order it was made.
 function readBook() {
@@ -84,11 +84,11 @@ function writeBook(book) {
 }
 const job = (prc) => (prc.match(/^20[0-3]\d{7}(?!\d)/) || [prc])[0];
 const page = (i) => `${job(i.project)}|${i.firm}`;
-const lineKey = (i) => [i.week, i.trade, i.st_hours, i.st_rate, i.ot_hours, i.ot_rate, i.week_pay].join("|");
+const lineKey = (i) => [i.week, i.trade, i.st_hours, i.st_rate, i.ot_hours, i.ot_rate, i.week_pay, ...(i.times > 1 ? [`x${i.times}`] : [])].join("|");
 
 function settled(i, book = readBook()) {
-  const last = (book[page(i)] || []).findLast((a) => a.lines.includes(lineKey(i)) && a.result !== "asked");
-  return Boolean(last && RESULTS[last.result]);
+  const last = (book[page(i)] || []).findLast((a) => a.lines.includes(lineKey(i)));
+  return Boolean(last && last.result !== "asked");
 }
 
 // What is still open among these lines, once the recorded answers are taken into account.
@@ -118,7 +118,7 @@ function gather(items) {
   }).sort((a, b) => (a.kind !== "short") - (b.kind !== "short") || b.owed - a.owed || b.if_not - a.if_not);
 }
 
-const answered = (a) => `${day(a.on)}, ${many(a.lines.length, "line")}: ${RESULTS[a.result] || REOPENED}.${a.note ? ` "${a.note}"` : ""}`;
+const answered = (a) => `${day(a.on)}, ${many(a.lines.length, "line")}: ${RESULTS[a.result]}.${a.note ? ` "${a.note}"` : ""}`;
 
 // With names hidden, links carry a number instead of the name.
 const shy = [];
@@ -152,11 +152,11 @@ const out = (href, text) => el("a", { href, target: "_blank", rel: "noopener" },
 
 // ---- one payroll line, in words ----
 
-const place = (i) => (i.counties.length > 3 ? `the ${i.counties.length} counties where the State puts this job`
+const place = (i) => (i.counties.length > 3 ? `the ${i.counties.length} counties named for this job`
   : i.counties.map((c) => `${c} County`).join(" or "));
 const TOPIC = { title: "the worker's title", county: "the county", residential: "the kind of job", trade: "the trade",
   benefits: "benefits on overtime", overtime: "the overtime rate", forty: "the hours above 40", rate: "the rate", week: "the rate",
-  slip: "a number on the form", box: "the overtime hours", holiday: "the holiday" };
+  slip: "a number on the form", box: "the overtime hours", corrected: "a corrected form" };
 
 // Why a line is a question: what the form shows, and what would settle it.
 function question(i, owed = i.if_not) {
@@ -166,7 +166,7 @@ function question(i, owed = i.if_not) {
   return {
     title: () => [`${paid} That is ${law.label}. The form says ${i.apprentice ? "apprentice" : "journeyworker"}.`,
       `If this is a registered apprentice, correct the title on the form${i.still ? `, and at least ${money(i.still)} is still missing for overtime` : ""}. If not, ${otherwise}`],
-    county: () => [`${paid} That is exactly the wage listed for this trade in ${law.county} County. The State's record puts this job in ${place(i)}.`,
+    county: () => [`${paid} That is exactly the wage listed for this trade in ${law.county} County. The State's record and the form put this job in ${place(i)}.`,
       `If the firm used the wage of the wrong county, ${otherwise}`],
     residential: () => [`${paid} That is exactly the State's wage for this trade on residential work.`,
       `If the job is residential, correct the trade on the form. If not, ${otherwise}`],
@@ -178,7 +178,7 @@ function question(i, owed = i.if_not) {
       "In total the line still pays the least the law allows, but it does not show overtime pay.",
       `Ask how the overtime was paid. If it was paid as filed, ${otherwise}`],
     forty: () => [`${hours(i.st_hours)} are filed at the ordinary rate. Above 40 in one week, every hour is overtime.`,
-      `If the line covers two weeks, file each by itself. If the hours were paid as overtime, show it. If not, ${otherwise}`],
+      `If the line covers two weeks, file each by itself. If some hours are holiday pay, or were paid as overtime, show it. If not, ${otherwise}`],
     rate: () => [`The ordinary rate of ${rate(i.st_rate)} is below the lowest wage listed for this trade, ${rate(i.lowest.rate)}. In total the line still pays enough.`,
       `Check the rate that was typed. If it is right, ${otherwise}`],
     week: () => [`At these rates the line pays ${money(i.total.paid)}, less than the least the law allows for these hours (${money(i.total.least)}). ` +
@@ -187,8 +187,8 @@ function question(i, owed = i.if_not) {
     slip: () => [law.label, `Ask for the rate that was paid. If the form is right, ${otherwise}`],
     box: () => [`${hours(i.ot_hours)} are filed as overtime, at a rate too low for overtime. The whole week has only ${hours(i.st_hours + i.ot_hours)}.`,
       `If they were ordinary hours, move them on the form. If they were overtime, ${otherwise}`],
-    holiday: () => [`${hours(i.st_hours)} are filed at the ordinary rate, in a week with a public holiday.`,
-      `If the hours above 40 are holiday pay, say so on the form. If they were worked, ${otherwise}`],
+    corrected: () => ["The same hours and the same pay are also filed for that week at a lawful rate. This looks like a form that was corrected.",
+      `Ask whether the first form was replaced. If both stand, ${otherwise}`],
   }[i.why]();
 }
 
@@ -235,7 +235,7 @@ function card(g, showProject) {
         el("span", {}, `${e.title}, ${e.county} County. ${many(e.confirmed_by, "other firm")} filed exactly the wages listed there.`)])));
 }
 
-const twice = (i) => `${count(i.times)} identical lines were filed: as many workers, or one filed more than once. The amount is counted once.`;
+const twice = (i) => `${count(i.times)} lines with the same pay for the same week were filed: as many workers, or one filed more than once. The amount is counted once.`;
 
 // Every line behind a card, each with its own sum and its own link to the State.
 function each(g, short) {
@@ -244,7 +244,7 @@ function each(g, short) {
   return el("details", {}, el("summary", {}, `All ${many(g.list.length, "line")}`), el("div", { cls: "wide" }, el("table", { cls: "small" },
     el("thead", {}, el("tr", {}, head.map((h, n) => el("th", { scope: "col", cls: n && n < head.length - (HIDE ? 0 : 1) ? "num" : null }, h)))),
     el("tbody", {}, [...g.list].sort((a, b) => a.week.localeCompare(b.week)).map((i) => el("tr", {},
-      el("td", {}, day(i.week), i.times > 1 ? ` (${i.times} alike, counted once)` : null),
+      el("td", {}, day(i.week), i.times > 1 ? ` (${i.times} with the same pay, counted once)` : null),
       num(i.st_hours ? `${+i.st_hours.toFixed(2)} h × ${rate(i.st_rate)}` : ""), num(i.ot_hours ? `${+i.ot_hours.toFixed(2)} h × ${rate(i.ot_rate)}` : ""),
       short ? [num(money(i.total.paid)), num(money(i.total.least)), num(money(i.owed))] : num(money(i.if_not)),
       HIDE ? null : el("td", {}, record(i, "record"))))))));
@@ -345,19 +345,19 @@ function recordAnswer(project, firm, items, done) {
   const left = items.filter((i) => !settled(i));
   const about = left.length ? left : items; // an answer covers what is open now
   const note = el("textarea", { id: "said", rows: 3 });
-  const choices = Object.entries({ ...RESULTS, ...(left.length < items.length && { reopened: REOPENED }) }).map(([value, text]) =>
+  const choices = Object.entries(RESULTS).map(([value, text]) =>
     el("label", { cls: "choice" }, el("input", { type: "radio", name: "result", value, checked: value === "asked" }), text));
   const said = el("span", { role: "status", cls: "note" });
   const box = el("dialog", { "aria-label": "Record the answer" },
     el("h3", {}, `What did ${name(firm)} say?`),
     el("fieldset", {}, el("legend", {}, `About ${many(gather(about).length, "point")}, ${many(about.length, "line")} on this job`), choices),
     el("label", { for: "said" }, "In their words, with any proof they sent (optional)"), note,
-    el("p", { cls: "note" }, "Added to the history of this firm on this job. Earlier entries stay as they are. Kept in this browser only."),
+    el("p", { cls: "note" }, "Added to the history of this firm on this job. Earlier entries stay as they are. Kept in this browser, for this address only: save them to a file under Check a list."),
     el("div", { cls: "actions" },
       el("button", { type: "button", onclick: () => {
         const result = box.querySelector("input:checked").value;
         const book = readBook();
-        book[key] = [...(book[key] || []), { on: today(), at: new Date().toISOString(), result, note: note.value.trim(), lines: (result === "reopened" ? items : about).map(lineKey) }];
+        book[key] = [...(book[key] || []), { on: today(), at: new Date().toISOString(), result, note: note.value.trim(), lines: about.map(lineKey) }];
         if (writeBook(book)) { box.remove(); done(); } else said.textContent = "This browser does not keep data. Print the page instead.";
       } }, "Save"),
       el("button", { type: "button", cls: "quiet", onclick: () => box.remove() }, "Close"), said));
@@ -426,7 +426,7 @@ async function showProject(key) {
         el("td", { cls: "name" }, el("a", { href: to("firm", f.id) }, name(f.key))),
         el("td", { cls: "num", "data-label": "Lines" }, count(f.lines)),
         el("td", { cls: "when", "data-label": "Last week filed" }, day(f.last)),
-        el("td", {}, tag(statusOf(of(f), f.judged, f.lines)), book[`${key}|${f.key}`] ? el("span", { cls: "note" }, ` ${RESULTS[book[`${key}|${f.key}`].at(-1).result] || REOPENED}`) : null))))),
+        el("td", {}, tag(statusOf(of(f), f.judged, f.lines)), book[`${key}|${f.key}`] ? el("span", { cls: "note" }, ` ${RESULTS[book[`${key}|${f.key}`].at(-1).result]}`) : null))))),
     ...flagged.map((f) => {
       const items = of(f);
       const history = book[`${key}|${f.key}`] || [];
@@ -534,18 +534,21 @@ function carryBook() {
       const same = (a) => [a.at || a.on, a.result, a.note, a.lines.join()].join("\n");
       for (const [k, list] of Object.entries(theirs)) {
         for (const a of [list].flat()) {
-          if (!(RESULTS[a?.result] || a?.result === "reopened") || !Array.isArray(a.lines) || !/^\d{4}-\d\d-\d\d$/.test(a.on)) throw new Error("not a book");
+          if (!RESULTS[a?.result] || !Array.isArray(a.lines) || !/^\d{4}-\d\d-\d\d$/.test(a.on)) throw new Error("not a book");
           const entry = { on: a.on, at: String(a.at || a.on), result: a.result, note: String(a.note || ""), lines: a.lines.map(String) };
           if ((mine[k] || []).some((b) => same(b) === same(entry))) continue;
           mine[k] = [...(mine[k] || []), entry].sort((x, y) => (x.at || x.on).localeCompare(y.at || y.on));
           added += 1;
         }
       }
-      said.textContent = writeBook(mine) ? `${many(added, "answer")} added.` : "This browser does not keep data.";
+      if (!writeBook(mine)) { said.textContent = "This browser does not keep data."; return; }
+      const next = carryBook();
+      next.querySelector("[role=status]").textContent = `${many(added, "answer")} added.`;
+      pick.closest("section").replaceWith(next);
     } catch { said.textContent = "That file holds no answers saved from here."; }
   } });
   return el("section", {}, el("h3", {}, "Answers you recorded"),
-    el("p", { cls: "note" }, size ? `${many(size, "answer")}, kept in this browser. Save them to a file to keep them safe or to share them with a colleague.`
+    el("p", { cls: "note" }, size ? `${many(size, "answer")}, kept in this browser, for this address only. Save them to a file to keep them safe, move them or share them with a colleague.`
       : "None yet. Open a job, write to a firm, and record what it says. The question then closes, and the printed page shows that you asked."),
     el("div", { cls: "actions" },
       size ? el("button", { type: "button", cls: "quiet", onclick: () => save("footing-answers.json", JSON.stringify(readBook(), null, 1), "application/json") }, "Save the answers") : null,
@@ -576,7 +579,7 @@ function showAbout() {
       el("h3", {}, "How it avoids accusing the innocent"),
       el("ul", {},
         el("li", {}, "It uses the lowest wage of the whole trade, because the record does not say which class a worker is in. So it misses much, and accuses little."),
-        el("li", {}, "It first looks for an innocent reading: an apprentice under the wrong title, the wrong county or trade, benefits left out of the overtime rate, hours in the wrong box, a paid holiday, two weeks on one line."),
+        el("li", {}, "It first looks for an innocent reading: an apprentice under the wrong title, the wrong county or trade, benefits left out of the overtime rate, hours in the wrong box, a form that was corrected. More than 40 ordinary hours is always a question, because the form cannot say whether it was two weeks, a holiday or unpaid overtime."),
         el("li", {}, "It says nothing about a line until the State's own record of that project has been read. That record decides which counties count, and whether the contract is for construction or for services such as mowing or cleaning, which have a wage law of their own."),
         el("li", {}, "It uses no entry of the schedule against a firm unless another firm's sworn payroll matches that very entry to the cent."),
         el("li", {}, "If several firms file the same low rate, it assumes that it has misread the schedule, not that they broke the law.")),
