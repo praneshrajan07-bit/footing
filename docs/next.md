@@ -3,7 +3,7 @@
 **1. Copy the State's record every day, from today.** This is the only part that cannot be made up later. The State writes over its record once a day (on 29 December at 13:18 UTC) and keeps no history. Each missed day is gone. By hand it is `python -m footing fetch`, about 30 MB. To let Windows do it every evening, from the folder where the project is kept:
 
 ```powershell
-schtasks /Create /TN "Footing daily copy" /SC DAILY /ST 20:00 /TR "cmd /c cd /d `"$PWD`" && python -m footing fetch"
+Register-ScheduledTask -TaskName "Footing daily copy" -Trigger (New-ScheduledTaskTrigger -Daily -At 8pm) -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable) -Action (New-ScheduledTaskAction -Execute (Get-Command python).Source -Argument "-m footing fetch" -WorkingDirectory "$PWD")
 ```
 
 After the second copy, `python -m footing memory` says what was added, edited and withdrawn. If a week of copies shows almost no edits, the memory is worth little, and that should be written into [marks.md](marks.md).
