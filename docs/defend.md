@@ -9,7 +9,7 @@ One sum. Add up everything the line pays. Work out the least that anyone in that
 Because the public record does not say which class a worker is in. Any higher wage would be a guess, and a guess with a firm's name on it is an accusation. The price is that most smaller shortfalls are missed, and we say so.
 
 **Why is "overtime must be 1.5 times the rate" wrong?**
-A contractor may pay benefits in cash inside the hourly rate. Benefits carry no premium. A laborer at $41.26 with $27.62 in cash benefits is paid $68.88, and lawful overtime is 1.5 × 41.26 + 27.62 = $89.51, not $103.32. The simple rule accuses over 80,000 lines that equal the law to the cent.
+A contractor may pay benefits in cash inside the hourly rate. Benefits carry no premium. A laborer at $41.26 with $27.62 in cash benefits is paid $68.88, and lawful overtime is 1.5 × 41.26 + 27.62 = $89.51, not $103.32. The first rule most people write accuses over 90,000 lines that equal the law to the cent.
 
 **How do you know that you read a 2,640-page PDF correctly?**
 Four ways that do not depend on each other. Sworn payrolls match the wages we read to the cent about half the time; move every wage by 37 cents and the match falls to luck. Three examiners read 76 wages by hand; ours was never higher. No entry is used against a firm unless another firm's payroll matches that very entry. And if several firms are low at the same rate, the program blames itself.
@@ -29,8 +29,8 @@ An AI wrote this in a day from two public sources, so the code protects nothing.
 **Does it catch cheats?**
 No. A firm that cheats on purpose files the right number. It catches mistakes, wages that were not raised in July, and carelessness, before they become somebody else's debt.
 
-**Why would a main contractor care about $273?**
-Not for the $273. An underpayment brings an inquiry, 16% interest and a penalty of up to 25%, and in one case the State's hearing officer held three main contractors responsible for shortfalls of $66.68, $255.08, $533.91 and $1,108.29. New York may reduce the penalty for a contractor that reviewed its subcontractors' payrolls ([12 NYCRR 221.1](https://www.law.cornell.edu/regulations/new-york/12-NYCRR-221.1)). The printed page is that review. Whether this is enough to pay for is the question the interviews must answer.
+**Why would a main contractor care about $140?**
+That is the middle amount on a job with a short line, and not the reason. An underpayment brings an inquiry, 16% interest and a penalty of up to 25%, and in one case the State's hearing officer held three main contractors responsible for shortfalls of $66.68, $255.08, $533.91 and $1,108.29. One of the things New York may weigh is whether the contractor reviewed its subcontractors' payrolls ([12 NYCRR 221.1](https://www.law.cornell.edu/regulations/new-york/12-NYCRR-221.1)). In that case it gave no reduction. The printed page is a record of such a review, not a promise. Whether this is enough to pay for is the question the interviews must answer.
 
 **What would change your mind about the whole project?**
 Four of five contractors who look at their own job, shrug, and do not look at a second one.
