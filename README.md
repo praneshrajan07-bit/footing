@@ -4,6 +4,8 @@
 
 On public work in New York the main contractor is [responsible](https://www.nysenate.gov/legislation/laws/LAB/223) for its subcontractors' wages, with interest and penalty, whether it knew or not. Since January 2026 the State [publishes those payrolls](https://data.ny.gov/d/w2zp-sf2x), without workers' names. It also publishes the law, as a PDF of 2,640 pages, and a page for every project. Footing reads all three and compares them. It needs no account, no upload and nobody's consent.
 
+![A real project of 26 firms, names hidden: at least $167.89 is missing, as filed. Ask before you pay.](docs/page.jpg)
+
 ## See it in ten minutes
 
 You need Python 3.10 or newer. There is nothing to install.
