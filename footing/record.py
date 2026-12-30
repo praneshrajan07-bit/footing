@@ -69,8 +69,23 @@ def fetch(root: Path, say=print) -> Path:
         list(pool.map(page, range(pages)))
     if _published() != published:  # half of one day and half of the next would look like edits
         raise SystemExit("The State published a new record while this one was being copied. Run fetch again.")
+    _new_law(root.parent.parent / "law", say)
     seal(folder, published.isoformat(), count)
     return folder
+
+
+def _new_law(folder: Path, say) -> None:
+    """The State reissues its wage schedule, sometimes monthly. Say so when it is not the one on file."""
+    newest = json.loads(sorted(folder.glob("ny-20*.json"))[-1].read_text(encoding="utf-8"))
+    request = urllib.request.Request(newest["source"], method="HEAD", headers={"User-Agent": "footing"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as reply:
+            size = int(reply.headers.get("Content-Length") or 0)
+    except (OSError, ValueError):
+        size = 0
+    if size != newest["source_bytes"]:
+        say("The State's wage schedule may have changed since the one on file" + (f" ({size:,} bytes, not {newest['source_bytes']:,})" if size else "") +
+            f".\nSave {newest['source']} as schedule.pdf and run:  python -m footing law schedule.pdf")
 
 
 def _published() -> datetime:
@@ -134,13 +149,15 @@ def project_key(prc: str) -> str:
 
 
 def line_url(line: dict) -> str:
-    """The State's own copy of this line, for anyone who wants to check it at the source."""
+    """This line on the State's own site, as a table anyone can read."""
     def quoted(value: str) -> str:
         return "'" + value.replace("'", "''") + "'"
-    where = (f"account={quoted(line['firm'])} and prc_number={quoted(line['project'])} and "
-             f"week_ending_date='{line['week']}T00:00:00.000' and st_hourly_rate={line['st_rate']:g} "
-             f"and st_total_hours={line['st_hours']:g} and ot_total_hours={line['ot_hours']:g}")
-    return f"{API}.json?" + urllib.parse.urlencode({"$where": where})
+    query = ("SELECT work_category,job_title,st_total_hours,st_hourly_rate,ot_total_hours,ot_hourly_rate,wages,"
+             "week_ending_date,account,prc_number "
+             f"WHERE account={quoted(line['firm'])} AND prc_number={quoted(line['project'])} "
+             f"AND week_ending_date='{line['week']}T00:00:00'::floating_timestamp AND st_hourly_rate={line['st_rate']:g} "
+             f"AND st_total_hours={line['st_hours']:g} AND ot_total_hours={line['ot_hours']:g}")
+    return f"https://data.ny.gov/d/{DATASET}/explore/query/{urllib.parse.quote(query, safe='')}/page/filter"
 
 
 def week_of(line: dict) -> date:

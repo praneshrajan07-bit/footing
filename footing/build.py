@@ -1,7 +1,12 @@
 """Judge every line of the State's record and write the answers people look up.
 
-check.py judges a line by itself. The rest of the record knows more, and it is used here only in
-the firm's favour. First, to doubt this program before it doubts a firm:
+check.py judges a line by itself. Before anything is said about it, the State's own record of the
+project must have been read (jobs.py): it decides which wage law applies and in which counties the
+job is. The form's ZIP code only adds a county. A contract for services falls under another law,
+and a project the State does not know, or whose page has not been read, is not judged.
+
+The rest of the payroll record knows more, and it is used here only in the firm's favour. First,
+to doubt this program before it doubts a firm:
 
 * An entry of the law is used against a firm only if at least one OTHER firm's payroll matches
   that very entry to the cent. Then two sources agree on what it says: this program's reading
@@ -14,7 +19,7 @@ the firm's favour. First, to doubt this program before it doubts a firm:
 
 Then, to find innocent readings that one line alone cannot show:
 
-* The rate is what this firm, or another firm in the county, files for its apprentices.
+* The rate is what this firm, or another firm under the same listed wages, files for apprentices.
 * The rate is exactly 80% (or another common step) of what the firm pays, or paid before this
   edition of the law, to its journeyworkers in the same trade.
 * More than 40 ordinary hours may be two weeks on one line, unless the same firm filed the week
@@ -31,7 +36,7 @@ from collections import Counter, defaultdict
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import record
+from . import jobs, record
 from .check import CENT, COMMON_STEPS, FULL_WEEK, Law, Line, Verdict, check, family, is_round
 
 KINDS = ("right", "clear", "ask", "short", "unknown")
@@ -49,9 +54,12 @@ def load_law(folder: Path) -> tuple[Law, dict]:
     return law, {z: tuple(c) for z, c in counties.items()}
 
 
-def to_line(r: dict, counties: dict) -> Line:
-    return Line(r["trade"], counties.get(r["zip"], ()), record.week_of(r), r["st_hours"], r["ot_hours"],
-                r["st_rate"], r["ot_rate"], r["apprentice"], r["week_pay"])
+def to_line(r: dict, counties: dict, project: dict | None = None) -> Line:
+    """The State's record of the project says where the job is. The form's ZIP code may add a county,
+    which can only lower the least that counts."""
+    where = tuple(dict.fromkeys((*(project or {}).get("counties", ()), *counties.get(r["zip"], ()))))
+    return Line(r["trade"], where, record.week_of(r), r["st_hours"], r["ot_hours"], r["st_rate"], r["ot_rate"],
+                r["apprentice"], r["week_pay"], homes=bool(project and project["homes"]))
 
 
 class Known:
@@ -64,6 +72,7 @@ class Known:
         self.journey_now = defaultdict(set)  # lawful rates of journeyworkers since
         self.learners = defaultdict(lambda: defaultdict(set))  # (trade, rate) -> firm -> counties
         self.weeks = defaultdict(set)  # (firm, project) -> weeks filed
+        self.unread = set()  # projects with something to say about them, not yet read at the State
 
     def as_filed(self, r: dict, line: Line, before_law: bool) -> None:
         who, rate = (r["firm"], family(r["trade"] or "")), round(r["st_rate"], 2)
@@ -95,9 +104,12 @@ class Known:
         firms = self.learners.get((who[1], rate), {})
         if r["firm"] in firms:
             return "what this firm files for its own apprentices on other lines"
-        others = [f for f, where in firms.items() if where & set(line.counties)]
+        def same_wages(county: str) -> bool:  # one agreement often covers many counties
+            return law.lowest(line.trade, county, line.week_ending) == (v.lowest["title"], v.lowest["rate"])
+
+        others = [f for f, where in firms.items() if where & set(line.counties) or any(map(same_wages, where))]
         if others and not is_round(rate):
-            return f"what {len(others)} other firm{'s file' if len(others) > 1 else ' files'} in this county for apprentices in this trade"
+            return f"what {len(others)} other firm{'s file' if len(others) > 1 else ' files'} for apprentices in this trade under the same listed wages"
         near = {x for x in self.journey_before[who] if x >= NEAR_THE_LAW * v.lowest["rate"]}
         for rates, when in ((self.journey_now[who], "pays its journeyworkers"),
                             (near, f"paid its journeyworkers before {law.starts:%B %Y}")):
@@ -108,23 +120,32 @@ class Known:
         return None
 
 
-def judge(rows, law: Law, counties: dict):
+SERVICES = "the contract is for services, which fall under another wage law (Article 9) with wages of its own"
+NO_SUCH_PROJECT = "the State has no project under the number on the form"
+NOT_READ = "the State's record of this project has not been read yet"
+
+
+def judge(rows, law: Law, counties: dict, projects: dict):
     """Verdict for every line in force. Returns [(row, verdict, same rate as before)], how many
     lines are older than this edition of the law, and what the record says as a whole."""
     known, judged, too_early = Known(), [], 0
     starts = law.starts.isoformat()
     for r in rows:
-        line = to_line(r, counties)
+        project = projects.get(record.project_key(r["project"]))
+        line = to_line(r, counties, project)
         known.as_filed(r, line, before_law=r["week"] < starts)
         if r["week"] < starts:
             too_early += 1
             continue
         r["counties"], r["line"] = line.counties, line
-        v = check(line, law)
+        v = Verdict("unknown", SERVICES) if project and project["article"] == 9 else check(line, law)
+        if not line.counties and not project and record.project_key(r["project"]):
+            known.unread.add(record.project_key(r["project"]))  # the State knows where the job is
         known.as_judged(r, line, v)
         judged.append((r, line, v))
 
-    judged = [(r, line, _in_the_record(r, line, v, known, law) if v.kind in FLAGGED else v) for r, line, v in judged]
+    judged = [(r, line, _in_the_record(r, line, v, known, law, projects.get(record.project_key(r["project"])))
+               if v.kind in FLAGGED else v) for r, line, v in judged]
     same_rate, looks_short, filing = defaultdict(set), defaultdict(set), defaultdict(set)
     for r, line, v in judged:
         filing[(line.trade, line.counties)].add(r["firm"])
@@ -145,8 +166,15 @@ def judge(rows, law: Law, counties: dict):
     return out, too_early, known
 
 
-def _in_the_record(r: dict, line: Line, v: Verdict, known: Known, law: Law) -> Verdict:
-    """Look at a flagged line again, with what the rest of the record knows."""
+def _in_the_record(r: dict, line: Line, v: Verdict, known: Known, law: Law, project: dict | None) -> Verdict:
+    """Look at a flagged line again, with what the State and the rest of the record know."""
+    if not project:
+        key = record.project_key(r["project"])
+        if key:
+            known.unread.add(key)
+        return Verdict("unknown", NOT_READ if key else NO_SUCH_PROJECT)
+    if project["article"] != 8:
+        return Verdict("unknown", NO_SUCH_PROJECT)
     if known.may_be_two_weeks(r, line):
         two = check(line, law, weeks=2)
         v = two if two.kind in FLAGGED else Verdict("ask", "forty", doubts=v.doubts, law=v.lowest, lowest=v.lowest)
@@ -163,7 +191,7 @@ def _in_the_record(r: dict, line: Line, v: Verdict, known: Known, law: Law) -> V
 
 
 def _entry(law: dict) -> tuple:
-    return law["county"], law["title"], law["page"]
+    return law["county"], law["title"], law["entry"]
 
 
 def _rate_key(line: Line, v: Verdict) -> tuple:
@@ -281,7 +309,7 @@ def write(judged, too_early: int, law: Law, seal: dict, out: Path) -> dict:
 
 def _tally() -> dict:
     return dict(lines=0, kinds=Counter(), unsure=Counter(), owed=0.0, name="", agency="",
-                first="9999", last="", inside=defaultdict(lambda: [0, 0, 0, 0.0, "", ""]))
+                first="9999", last="", inside=defaultdict(lambda: [0, 0, 0, 0.0, "", "", 0]))
 
 
 def _add(t: dict, r: dict, v: Verdict, inside: str, owed: float) -> None:
@@ -301,6 +329,7 @@ def _add(t: dict, r: dict, v: Verdict, inside: str, owed: float) -> None:
         c[3] += owed
         c[4] = c[4] or r["project_name"]
         c[5] = max(c[5], r["week"])
+        c[6] += v.kind != "unknown"
 
 
 def _public(t: dict) -> dict:
@@ -311,7 +340,7 @@ def _public(t: dict) -> dict:
 
 def _children(t: dict) -> list:
     rows = [dict(key=k, id=slug(k), lines=c[0], short=c[1], ask=c[2], owed=round(c[3], 2),
-                 name=c[4], last=c[5]) for k, c in t["inside"].items()]
+                 name=c[4], last=c[5], judged=c[6]) for k, c in t["inside"].items()]
     return sorted(rows, key=lambda x: (-x["owed"], -x["ask"], x["key"]))
 
 
@@ -330,8 +359,12 @@ def build(root: Path = Path("."), day: Path | None = None, say=print) -> dict:
     if not day:
         sys.exit("There is no copy of the State's record yet. Run:  python -m footing fetch")
     law, counties = load_law(root / "law")
-    judged, too_early, _ = judge(record.read(day), law, counties)
+    judged, too_early, known = judge(record.read(day), law, counties, jobs.load(root / "law"))
     seal = json.loads((day / "seal.json").read_text())
     stats = write(judged, too_early, law, seal, root / "data" / "build")
+    _dump(root / "data" / "build" / "unread.json", sorted(known.unread))
+    if known.unread:
+        say(f"{len(known.unread):,} more projects have something to say about them, but nothing is said until the State's page for "
+            "each has been read. Run:  python -m footing jobs   and then build again.")
     say(f"Judged {stats['lines_judged']:,} lines in {time.time() - began:.0f} seconds.")
     return stats

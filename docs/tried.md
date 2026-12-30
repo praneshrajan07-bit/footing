@@ -29,6 +29,9 @@ What any AI proposes here is a dashboard with a risk score for each contractor. 
 |---|---|
 | Compare each rate with the first wage listed, and overtime with time and a half | It accuses 174,692 of 782,121 lines. 80,000 of those equal the law to the cent, mostly because benefits paid in cash carry no overtime premium |
 | Judge each rate by itself | **Failed its own test.** A blind examiner found 4 of 22 "short" lines lawful as filed; the limit was 1 in 20. Now everything on the line is added up first |
+| Believe the form about where a job is, and take every contract for construction | **The worst mistake of all.** A reviewer read the State's own project pages and found 174 of 900 "short" lines wrongly judged, the largest finding among them: a mowing contract, lawful under another wage law. Three blind examiners could not see it, because they had been handed the same two assumptions. Now nothing is said about a line until the State's page for its project has been read |
+| Let a large weekly total excuse any low rate | A total of $1,339 cannot excuse 7 hours at $46: it covers other jobs. It now counts only when the line is most of a week |
+| One card on the page for each line | The same worker's rate comes back every week. 17,721 lines were 5,320 questions |
 | Name the amount missing "even for the newest apprentice" | With the total-pay rule only 5 lines had one, so it went |
 | Learn last year's wages from old filings, to spot apprentices | It explained no more rates than chance did |
 | Hold a line to the kind of work it names (building, or heavy and highway) | About 3,800 more questions. Many came from several firms filing the same rate, which points to this program's reading and not to them |

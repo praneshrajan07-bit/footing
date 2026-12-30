@@ -45,6 +45,22 @@ _DEDUCT = re.compile(r"deduct", re.I)
 _ADD_ON = re.compile(r"(?:\bplus|\+)\s*\$?\s*(\d{1,2}\.\d{2})(?![\d%])", re.I)
 
 
+# "This Category & Classifications are now located within Operating Engineers ... & Laborers ..."
+_MOVED = re.compile(r"now located within(.{0,200})", re.I | re.S)
+
+
+class _Printed(str):
+    """A line of text that remembers its page, so that every wage can be shown where it stands."""
+
+    page = 0
+
+    @classmethod
+    def on(cls, page: int, text: str) -> "_Printed":
+        line = cls(text)
+        line.page = page
+        return line
+
+
 _CORNER = re.compile(r"^Last Published on .*\s{2,}(\S+(?: \S+)*) County\s*$", re.M)
 
 
@@ -94,7 +110,7 @@ def _amounts(lines: list[str], default_date: str, lowest: float) -> list[dict]:
                 continue
             middle = (m.start() + m.end()) // 2
             date = min(columns, key=lambda c: abs(c[0] - middle))[1] if columns else default_date
-            out.append({"rate": value, "from": date, "label": re.sub(r"\s+", " ", label)[:90]})
+            out.append({"rate": value, "from": date, "label": re.sub(r"\s+", " ", label)[:90], "page": line.page})
     return out
 
 
@@ -142,21 +158,26 @@ def _entry(title: str, district: str, page: int, body: list[str], default_date: 
                 rate = round(lowest["rate"] * float(share) / 100, 2)
                 # "an additional 15% of the base wage" is a shift premium, not a class of worker
                 if float(share) >= 40 and rate >= LOWEST_POSSIBLE_WAGE:
-                    listed.append({"rate": rate, "from": lowest["from"],
+                    listed.append({"rate": rate, "from": lowest["from"], "page": line.page,
                                    "label": re.sub(r"\s+", " ", line).strip()[:90]})
     # A class listed only under a future date has most likely lost its column. Count it now.
     for label in {w["label"] for w in listed}:
         same = [w for w in listed if w["label"] == label]
         if min(w["from"] for w in same) > default_date:
             min(same, key=lambda w: w["from"])["from"] = default_date
+    steps = _amounts(apprentices, default_date, 5.0) + scale
+    moved = _MOVED.search(text) if not listed else None
     return {
         "title": title,
         "district": int(district) if district else None,
         "page": page,
         "part_of_county": "PARTIAL COUNTIES" in text,
         "wages": listed,
+        # An entry that only points to other trades. Their wages count for it.
+        "refers_to": [trade for trade in ("Laborer", "Operating Engineer") if moved and trade in moved.group(1)],
         "benefits": _amounts(benefits, default_date, 0.01),
-        "apprentice_dollars": sorted({a["rate"] for a in _amounts(apprentices, default_date, 5.0) + scale}),
+        "apprentice_dollars": sorted({a["rate"] for a in steps}),
+        "apprentice_page": steps[0]["page"] if steps else apprentices[0].page if apprentices else page,
         "apprentice_percents": sorted({float(p) for p in _PERCENT.findall(learning)
                                        if 25 <= float(p) <= 99}),
         # Every amount on the page, understood or not. None of them is ever used against a firm.
@@ -207,7 +228,7 @@ def read_schedule(text: str) -> dict:
                 close()
                 job, body = None, []
             if job:
-                body.append(line)
+                body.append(_Printed.on(page_number, line))
     close()
     return {
         "state": "NY",
@@ -227,6 +248,7 @@ def build(pdf: Path, out: Path) -> dict:
     law = read_schedule(text)
     law["source_sha256"] = hashlib.sha256(pdf.read_bytes()).hexdigest()
     law["source_pages"] = text.count("\f")
+    law["source_bytes"] = pdf.stat().st_size
     out.write_text(json.dumps(law, separators=(",", ":")), encoding="utf-8")
     return law
 

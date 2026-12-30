@@ -15,10 +15,13 @@ A contractor may pay benefits in cash inside the hourly rate. Benefits carry no 
 Four ways that do not depend on each other. Sworn payrolls match the wages we read to the cent about half the time; move every wage by 37 cents and the match falls to luck. Three examiners read 76 wages by hand; ours was never higher. No entry is used against a firm unless another firm's payroll matches that very entry. And if several firms are low at the same rate, the program blames itself.
 
 **What was your worst mistake?**
-The first version judged each rate by itself. I had set the limit beforehand: if more than 1 in 20 of the lines it called short had a lawful reading, it failed. A blind examiner found 4 in 22. The rule was wrong, not the threshold, so the rule changed. A fresh sample of 30 then had none.
+Believing the form about two things: where the job is, and that every contract is for construction. Mowing, cleaning and trash contracts fall under another wage law with lower wages. The largest finding of all was against a firm that had paid lawfully under it. The blind examiners missed it because I had handed them the same assumptions: a blind test only tests what it does not take for granted. A reviewer who was free to open the State's own project pages found it within the hour. Now that page is read first, and decides.
+
+**And before that?**
+The first version judged each rate by itself. The limit was set beforehand: if more than 1 in 20 of the lines it called short had a lawful reading, it failed. A blind examiner found 4 in 22. The rule was wrong, not the limit, so the rule changed.
 
 **Then how sure are you now?**
-None of 30 is not zero. It means the true share is very likely below 1 in 10. More blind samples would narrow it. That is why the page says "at least", shows the sum, and names the innocent reason.
+See the last table in [proof.md](proof.md). A clean sample is never proof of zero, and the next wrong assumption is by nature one I have not thought of. That is why the page says "at least", shows the sum, and tells people to ask first.
 
 **Could an AI not do this?**
 An AI wrote this in a day from two public sources, so the code protects nothing. What cannot be rebuilt later is the memory: the State overwrites its record every day and keeps no history. And reading by hand is slow even for a machine: a strong AI needed 27 minutes for 40 lines. See [proof.md](proof.md) for what happened when another one tried to rebuild the product.
@@ -33,6 +36,6 @@ Not for the $273. An underpayment brings an inquiry, 16% interest and a penalty 
 Four of five contractors who look at their own job, shrug, and do not look at a second one.
 
 **Three technical points an engineer will ask about**
-- *Privacy without a server:* answers sit in 256 files, chosen by a hash of the name, so the host sees which file was read and not which firm.
+- *Privacy without a server:* answers sit in 256 files, chosen by a hash of the name, and what is typed is never sent. One file alone does not say which firm was looked up. Two files read one after the other often do, so the page says that, and the program can be run at home.
 - *The seal:* each day's copy is a set of files with a SHA-256 of each, and a hash over all of them and the day before. Changing an old copy breaks every seal after it. It proves nothing to an outsider until a seal is published on the day it is made.
 - *Speed:* 1.48 million lines are read and judged in under a minute with nothing but Python's standard library, because each place, trade and week is worked out once and then looked up.

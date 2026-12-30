@@ -13,7 +13,7 @@ from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from footing import memory, record, serve
+from footing import jobs, memory, record, serve
 from footing.build import answer, judge, load_law, shard, slug, write
 from footing.check import Law, Line, at_least, check, holidays
 from footing.law import read_schedule
@@ -30,7 +30,9 @@ def line(trade="Laborer - Building", county="Rockland", st=0.0, ot=0.0, rate=0.0
 class TheLaw(unittest.TestCase):
     def test_reads_the_states_pages(self):
         """Six pages of the State's own schedule, against the figures a person sees on them."""
-        law = read_schedule((ROOT / "tests" / "westchester-pages.txt").read_text(encoding="utf-8"))
+        text = (ROOT / "tests" / "westchester-pages.txt").read_text(encoding="utf-8")
+        self.pages = text.split("\f")
+        law = read_schedule(text)
         self.assertEqual((law["in_force_from"], law["in_force_to"], law["published"]), ("2026-07-01", "2027-06-30", "Dec 01 2026"))
         entries = {(e["title"], e["page"]): e for e in law["counties"]["Westchester"]}
         service, sheetmetal = entries["Plumber - HVAC / Service", 3], entries["Sheetmetal Worker", 5]
@@ -38,12 +40,21 @@ class TheLaw(unittest.TestCase):
         self.assertEqual([w["rate"] for w in sheetmetal["wages"]], [53.48])
         for step in (20.56, 24.42, 30.35, 37.33, 40.63):
             self.assertIn(step, service["apprentice_dollars"])
+        plumber = entries["Plumber", 2]  # it begins on one page; a wage is cited where it is printed
+        self.assertTrue(all(f"{w['rate']:.2f}" in self.pages[w["page"] - 1] for e in entries.values() for w in e["wages"]), plumber)
 
     def test_every_county_is_there(self):
         self.assertEqual(len(LAW.data["counties"]), 62)
         self.assertEqual({c for cs in COUNTIES.values() for c in cs} - set(LAW.data["counties"]), set())
         for county, entries in LAW.data["counties"].items():  # the residential pages have no county headings
             self.assertTrue(any("Residential" in e["title"] for e in entries), county)
+
+    def test_an_entry_that_points_elsewhere_silences_nothing(self):
+        """Nassau, page 1139, lists no wage of its own and points to operators and laborers. It once
+        left every operating engineer on Long Island unjudged."""
+        place = LAW.place("Operating Engineer - Building", ("Nassau",), date(2026, 9, 19))
+        self.assertTrue(place.all_read)
+        self.assertTrue(any(w["title"].startswith("Laborer") for w in place.wages))
 
     def test_least_wage_is_never_above_the_one_read_by_hand(self):
         """People who had not seen this program read the State's pages for these real cases. A least
@@ -81,7 +92,7 @@ class OneLine(unittest.TestCase):
         v = check(line(st=2, ot=10, rate=45.32, ot_rate=67.98), LAW)
         self.assertEqual(v.kind, "short")
         self.assertEqual(v.owed, 48.79)  # 2 x 48.19 + 10 x 72.285 - (2 x 45.32 + 10 x 67.98), rounded down
-        self.assertEqual(v.law["page"], 1695)
+        self.assertEqual(v.law["page"], 1696)  # where the wage is printed; the entry begins on 1695
         v = check(line(st=50, rate=48.19), LAW)  # ten hours without the half on top
         self.assertEqual((v.kind, v.owed), ("short", 240.95))
 
@@ -101,11 +112,19 @@ class OneLine(unittest.TestCase):
         # Saratoga's painters: 90% of $34.30, and $1.30 added for every hour (page 1750)
         self.assertEqual(self.verdict(trade="Painter - Brush/Roller/Spray", county="Saratoga", st=38, rate=32.17), "ask title")
         self.assertEqual(self.verdict(trade="Laborer - Line Striping", county="Suffolk", st=16, ot=16, rate=37.27, ot_rate=16.0), "ask slip")
+        # the State's hourly benefit in the overtime box, and a digit mistyped (both found by blind examiners)
+        self.assertEqual(self.verdict(trade="Operating Engineer - Heavy & Highway", county="Erie", st=40, ot=11.5, rate=52.89, ot_rate=37.36), "ask slip")
+        self.assertEqual(self.verdict(trade="Carpenter - Building", county="St. Lawrence", st=16, rate=31.17, ot_rate=55.76), "ask slip")
+        self.assertEqual(self.verdict(trade="Laborer - Building", county="Dutchess", st=2, rate=30.0, ot_rate=90.41), "ask slip")
+        self.assertEqual(self.verdict(trade="Laborer - Building", county="Albany+Schenectady", ot=4, rate=90.33, ot_rate=11.79), "ask slip")
+        self.assertEqual(self.verdict(trade="Ironworker - Ornamental", county="Queens", st=54, ot=4, rate=48.65, ot_rate=72.98), "ask forty")
+        self.assertEqual(self.verdict(trade="Laborer - Heavy & Highway", county="Ulster", st=2, rate=37.0, week_pay=175.34), "ask week")
         self.assertEqual(self.verdict(st=40, rate=43.21, week_pay=2100.0), "ask week")
         self.assertEqual(self.verdict(st=7, rate=43.21, week_pay=2100.0), "short")  # that total is for other work
         self.assertEqual(self.verdict(st=8, ot=16, rate=49.0, ot_rate=49.0), "ask box")
         self.assertEqual(self.verdict(st=48, ot=1, rate=48.19, week="2026-11-14"), "ask holiday")  # Veterans Day
-        self.assertEqual(self.verdict(st=48, ot=1, rate=48.19, week="2026-09-26"), "short")  # no holiday
+        self.assertEqual(self.verdict(st=48, rate=48.19, week="2026-11-14"), "ask holiday")
+        self.assertEqual(self.verdict(st=48, rate=48.19, week="2026-09-26"), "short")  # no holiday
 
     def test_an_apprentice_is_judged_by_the_apprentice_scale(self):
         self.assertEqual(self.verdict(st=40, rate=31.45, apprentice=True), "clear")
@@ -149,8 +168,24 @@ class TheWholeRecord(unittest.TestCase):
         return out
 
     def kinds(self, *specs):
-        judged, _, _ = judge(self.rows(*specs), LAW, COUNTIES)
+        judged, _, self.known = judge(self.rows(*specs), LAW, COUNTIES, self.JOBS)
         return [f"{v.kind} {v.why}".strip() for _, v, _ in judged]
+
+    BUILDING = dict(article=8, counties=["Rockland"], homes=False)
+    JOBS = {"2026000001": BUILDING, "2026000002": BUILDING, "2026000009": dict(article=9, counties=["Rockland"], homes=False),
+            "2026000007": dict(article=8, counties=["Rockland", "Chautauqua"], homes=False), "2026000006": dict(article=0, counties=[], homes=False)}
+
+    def test_nothing_is_said_before_the_state_has_been_asked(self):
+        """A reviewer found lawful firms accused under the wrong law and in the wrong county."""
+        def low(project):
+            return ("Low", project, "2026-09-19", 43.21, {})
+        self.assertEqual(self.kinds(low("2026000001"), *self.HONEST)[0], "short")
+        self.assertIn("another wage law", self.kinds(low("2026000009"), *self.HONEST)[0])
+        self.assertEqual(self.kinds(low("2026000007"), *self.HONEST)[0], "clear")  # lawful in the other county
+        self.assertIn("no project under the number", self.kinds(low("2026000006"), *self.HONEST)[0])
+        self.assertIn("no project under the number", self.kinds(low("0000000000"), *self.HONEST)[0])
+        self.assertIn("has not been read", self.kinds(low("2026000005"), *self.HONEST)[0])
+        self.assertEqual(self.known.unread, {"2026000005"})
 
     HONEST = [(f"Honest {n}", "2026000001", "2026-09-19", 48.19, {}) for n in range(9)]
 
@@ -184,7 +219,7 @@ class TheWholeRecord(unittest.TestCase):
 
     def test_a_payroll_filed_twice_is_counted_once(self):
         low = ("Low", "2026000001", "2026-09-19", 43.21, dict(week_pay=1200.5))
-        judged, early, _ = judge(self.rows(low, low, *self.HONEST), LAW, COUNTIES)
+        judged, early, _ = judge(self.rows(low, low, *self.HONEST), LAW, COUNTIES, self.JOBS)
         with tempfile.TemporaryDirectory() as t:
             stats = write(judged, early, LAW, dict(published="2026-12-01T00:00:00", fingerprint="0" * 64), Path(t))
             firm = answer(Path(t), "firm", slug("Low"))
@@ -193,6 +228,14 @@ class TheWholeRecord(unittest.TestCase):
 
 
 class TheRecord(unittest.TestCase):
+    def test_reads_the_states_project_page(self):
+        page = """<td>Acceptance Status :</td><td>Accepted Article {}</td> <b>Checked Occupation(s)</b><td>{}</td>
+                  <b>Applicable Counties</b><td>Essex , Saratoga , St. Lawrence</td><div>Department of Labor</div>"""
+        self.assertEqual(jobs.read_page(page.format(8, "Construction (Building) , Residential")),
+                         dict(article=8, counties=["Essex", "Saratoga", "St. Lawrence"], homes=True))
+        self.assertEqual(jobs.read_page(page.format(9, "Trash and Refuse Removal"))["article"], 9)
+        self.assertIsNone(jobs.read_page("<p>No project was found.</p>"))
+
     def test_project_numbers(self):
         self.assertEqual(record.project_key("2025008043-12"), "2025008043")
         for not_a_number in ("0000000000", "1234567891", "20250080431", "PRC"):
@@ -200,7 +243,7 @@ class TheRecord(unittest.TestCase):
 
     def test_the_link_to_the_state_keeps_quotes_harmless(self):
         url = record.line_url(dict(firm="O'Brien & Sons", project="2025008043", week="2026-09-19", st_rate=45.32, st_hours=40.0, ot_hours=0.0))
-        self.assertIn("O%27%27Brien+%26+Sons", url)
+        self.assertIn("O%27%27Brien%20%26%20Sons", url)
 
     def test_seal_and_memory(self):
         """An edit made between two copies shows; so does a copy that was changed afterwards."""

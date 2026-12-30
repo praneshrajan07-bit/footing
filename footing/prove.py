@@ -8,7 +8,8 @@ Four questions, each answered by a trial anyone can repeat:
 2. Does it see underpayment? Lines that equal the law are cut by a known part, and judged.
 3. Does it accuse the innocent? Lines that equal the law are filed again with the mistakes that
    real filers make, and judged. Every "short" here is a false accusation.
-4. Would a simple rule do? The rule most people would write first is run on the same lines.
+4. Would a simple rule do? The rule most people would write first, and the best simple rule there
+   is, are run on the same lines.
 
 The planted lines are made from real ones and judged exactly as real ones are. The random
 choices are fixed by a seed, so two runs give the same numbers.
@@ -23,9 +24,9 @@ from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 
-from . import record
+from . import jobs, record
 from .build import _in_the_record, judge, load_law
-from .check import FULL_WEEK, Law, check
+from .check import FULL_WEEK, Law, add_up, check
 
 SEED = 2026
 SAMPLE = 3000
@@ -44,9 +45,10 @@ def false_law(law: Law, cents: int = FALSE_CENTS) -> Law:
 
 
 def verdict(r: dict, line, known, law: Law) -> str:
-    """How build.py would judge this line if the firm had filed it."""
+    """How build.py would judge this line if the firm had filed it, on a construction job the State knows."""
     v = check(line, law)
-    return _in_the_record(r, line, v, known, law).kind if v.kind in ("ask", "short") else v.kind
+    job = dict(article=8, counties=list(line.counties), homes=line.homes)
+    return _in_the_record(r, line, v, known, law, job).kind if v.kind in ("ask", "short") else v.kind
 
 
 def share(n: int, of: int) -> str:
@@ -57,7 +59,7 @@ def prove(root: Path, say=print) -> dict:
     began, found = time.time(), {}
     law, counties = load_law(root / "law")
     day = record.latest(root / "data" / "raw")
-    judged, _, known = judge(record.read(day), law, counties)
+    judged, _, known = judge(record.read(day), law, counties, jobs.load(root / "law"))
     lines = [(r, r["line"], v) for r, v, _ in judged]
     rng = random.Random(SEED)
 
@@ -106,21 +108,31 @@ def prove(root: Path, say=print) -> dict:
         found["mistakes"][name] = dict(tried=tried, **kinds)
         say(f"   {name:<46} {tried:>5,} lines: {kinds['short']:>3} called short ({share(kinds['short'], tried)}), {kinds['ask']:>5,} asked about")
 
-    # 4. a simple rule
-    simple = [(v, simple_rule(line, law)) for _, line, v in lines if v.kind != "unknown"]
-    accused = [v for v, bad in simple if bad]
-    fine = Counter(v.kind for v in accused)
-    found["simple_rule"] = dict(lines=len(simple), accused=len(accused), equal_to_the_law=fine["right"], by_kind=dict(fine))
-    say(f"\n4. Would a simple rule do?\n"
-        f"   The rule: the rate is below the first wage listed for that trade there, or overtime is below time and a half of the rate.\n"
-        f"   It accuses {len(accused):,} of {len(simple):,} lines. {fine['right']:,} of those equal the law to the cent.\n"
-        f"   This program calls {sum(v.kind == 'short' for v, _ in simple):,} lines short.")
+    # 4. simple rules
+    fair = [(line, v) for _, line, v in lines if v.kind != "unknown"]
+    say(f"\n4. Would a simple rule do? ({len(fair):,} lines that can be judged)")
+    found["simple_rules"] = dict(lines=len(fair))
+    for name, rule in (("first", first_rule), ("best", best_rule)):
+        accused = Counter(v.kind for line, v in fair if rule(line, law))
+        found["simple_rules"][name] = dict(accused=sum(accused.values()), by_kind=dict(accused))
+        say(f"   {rule.__doc__.splitlines()[0]}\n"
+            f"      accuses {sum(accused.values()):,} lines. {accused['right']:,} of them equal the law to the cent, "
+            f"and {accused['ask']:,} show an innocent reason in their own numbers.")
+    say(f"   This program calls {sum(v.kind == 'short' for _, v in fair):,} of them short.")
     say(f"\nDone in {time.time() - began:.0f} seconds.")
     return found
 
 
-def simple_rule(line, law: Law) -> bool:
-    place = law.place(line.trade, line.counties, line.week_ending)
+def best_rule(line, law: Law) -> bool:
+    """The best simple rule: the line pays less than the lowest wage listed for the trade there."""
+    place = law.place(line.trade, line.counties, line.week_ending, line.homes)
+    wage, overtime = (place.learner_floor, 1.5 * place.learner_floor) if line.apprentice else (place.lowest["rate"], place.lowest_overtime)
+    return add_up(line, wage, overtime)["missing"] >= 1
+
+
+def first_rule(line, law: Law) -> bool:
+    """The first rule most people write: below the first wage listed, or overtime below time and a half of the rate."""
+    place = law.place(line.trade, line.counties, line.week_ending, line.homes)
     exact_name = [w for w in place.wages if w["title"].split(" - ")[0] == line.trade.split(" - ")[0]] or place.wages
     first = min(exact_name, key=lambda w: w["page"])["rate"] * (0.4 if line.apprentice else 1)
     return line.straight_rate < first - 0.011 or (
@@ -130,7 +142,7 @@ def simple_rule(line, law: Law) -> bool:
 # ---- honest mistakes, each made the way filers make it ----
 
 def _apprentice_as_journeyworker(line, v, law, rng, _):
-    entry = next(e for e in law.data["counties"][v.law["county"]] if (e["title"], e["page"]) == (v.law["title"], v.law["page"]))
+    entry = next(e for e in law.data["counties"][v.law["county"]] if (e["title"], e["page"]) == (v.law["title"], v.law["entry"]))
     scale = [d for d in entry["apprentice_dollars"] if 16 <= d < v.law["rate"]] or [
         round(v.law["rate"] * p / 100, 2) for p in entry["apprentice_percents"] if v.law["rate"] * p >= 1600]
     if not scale:
@@ -140,7 +152,7 @@ def _apprentice_as_journeyworker(line, v, law, rng, _):
 
 
 def _wrong_county(line, v, law, rng, everywhere):
-    return replace(line, counties=rng.choice([c for c in everywhere if v.law["county"] not in c]))
+    return replace(line, counties=(v.law["county"], *rng.choice([c for c in everywhere if v.law["county"] not in c])))
 
 
 def _benefits_left_out_of_overtime(line, v, law, rng, _):

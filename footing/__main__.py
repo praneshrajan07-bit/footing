@@ -2,6 +2,7 @@
 
     python -m footing fetch             copy today's public record (about two minutes, 30 MB)
     python -m footing build             judge every line in it (under a minute)
+    python -m footing jobs              read the State's page for projects not read before (two a second)
     python -m footing open              look up a contractor or a project in your browser
     python -m footing project 2025...   the same answer in the terminal
     python -m footing firm "Name"
@@ -53,6 +54,11 @@ def main(args: list[str]) -> None:
         s = build(ROOT)
         print(f"Equal to the law to the cent: {s['kinds']['right']:,}. Below the law as filed: "
               f"{s['kinds']['short']:,} lines at {s['firms_short']:,} firms, at least ${s['owed']:,.0f}.")
+    elif command == "jobs":
+        from .jobs import fetch
+        _need_build()
+        fetch(set(json.loads((BUILT / "unread.json").read_text(encoding="utf-8"))), ROOT / "law")
+        print("Now run:  python -m footing build")
     elif command == "open":
         from .serve import serve
         _need_build()
