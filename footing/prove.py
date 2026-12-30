@@ -47,6 +47,8 @@ def false_law(law: Law, cents: int = FALSE_CENTS) -> Law:
 def verdict(r: dict, line, known, law: Law) -> str:
     """How build.py would judge this line if the firm had filed it, on a construction job the State knows."""
     v = check(line, law)
+    # The planted line, not the real one it was made from, must be what the rest of the record is asked about.
+    r = dict(r, st_hours=line.straight_hours, ot_hours=line.overtime_hours, st_rate=line.straight_rate, week_pay=line.week_pay)
     job = dict(article=8, counties=list(line.counties), homes=line.homes)
     return _in_the_record(r, line, v, known, law, job).kind if v.kind in ("ask", "short") else v.kind
 
