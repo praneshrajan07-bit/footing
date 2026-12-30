@@ -62,6 +62,8 @@ def main(args: list[str]) -> None:
     elif command == "open":
         from .serve import serve
         _need_build()
+        if rest and not rest[0].isdigit():
+            sys.exit("The number after 'open' is a port, for example:  python -m footing open 8790")
         serve(ROOT, port=int(rest[0]) if rest else 8787)
     elif command == "project" and rest:
         from .build import answer

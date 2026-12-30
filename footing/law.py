@@ -147,8 +147,8 @@ def _entry(title: str, district: str, page: int, body: list[str], default_date: 
     learning = "\n".join(apprentices)
     codes = _OT_CODES.search(text)
     listed = _amounts(wages, default_date, LOWEST_POSSIBLE_WAGE)
-    if not listed:  # on some pages the wage column has slipped above the heading
-        listed = _amounts(top, default_date, LOWEST_POSSIBLE_WAGE)
+    # On some pages a wage has slipped above the heading. One too many can only lower the least.
+    listed += _amounts(top, default_date, LOWEST_POSSIBLE_WAGE)
     scale = [w for w in listed if _SCALE_LABEL.search(w["label"])]
     listed = [w for w in listed if w not in scale]
     if listed:

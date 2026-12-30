@@ -120,7 +120,8 @@ class OneLine(unittest.TestCase):
         self.assertEqual(self.verdict(trade="Ironworker - Ornamental", county="Queens", st=54, ot=4, rate=48.65, ot_rate=72.98), "ask forty")
         self.assertEqual(self.verdict(trade="Laborer - Heavy & Highway", county="Ulster", st=2, rate=37.0, week_pay=175.34), "ask week")
         self.assertEqual(self.verdict(st=40, rate=43.21, week_pay=2100.0), "ask week")
-        self.assertEqual(self.verdict(st=7, rate=43.21, week_pay=2100.0), "short")  # that total is for other work
+        self.assertEqual(self.verdict(st=7, rate=43.21, week_pay=2100.0), "ask week")  # the State asks for this project's pay only
+        self.assertEqual(self.verdict(st=40, rate=11.57), "ask slip")  # below the minimum wage for any work
         self.assertEqual(self.verdict(st=8, ot=16, rate=49.0, ot_rate=49.0), "ask box")
         self.assertEqual(self.verdict(st=48, ot=1, rate=48.19, week="2026-11-14"), "ask holiday")  # Veterans Day
         self.assertEqual(self.verdict(st=48, rate=48.19, week="2026-11-14"), "ask holiday")
@@ -128,7 +129,11 @@ class OneLine(unittest.TestCase):
 
     def test_an_apprentice_is_judged_by_the_apprentice_scale(self):
         self.assertEqual(self.verdict(st=40, rate=31.45, apprentice=True), "clear")
-        self.assertEqual(self.verdict(st=40, rate=14.00, apprentice=True), "short")
+        self.assertEqual(self.verdict(st=40, rate=14.00, apprentice=True), "ask slip")
+        v = check(line(st=40, rate=43.21, week_pay=1800.0), LAW)  # the form's own total is higher: count that
+        self.assertEqual((v.kind, v.owed), ("short", 127.6))
+        v = check(line(st=48, ot=0, rate=40.05), LAW)  # an apprentice's rate, and eight hours without the half
+        self.assertEqual((v.kind, v.why, v.law["still"]), ("ask", "title", 160.2))
 
     def test_what_it_cannot_judge(self):
         for why, k in {
@@ -214,7 +219,9 @@ class TheWholeRecord(unittest.TestCase):
     def test_two_weeks_unless_the_firm_filed_the_next_one(self):
         two = ("Low", "2026000001", "2026-09-19", 48.19, dict(st_hours=80.0))
         self.assertEqual(self.kinds(two, *self.HONEST)[0], "ask forty")
-        self.assertEqual(self.kinds(two, ("Low", "2026000001", "2026-09-26", 48.19, {}), *self.HONEST)[0], "short")
+        mate = [("Low", "2026000001", w, 48.19, dict(week_pay=n)) for w, n in (("2026-09-12", 1), ("2026-09-19", 2))]
+        self.assertEqual(self.kinds(two, *mate, *self.HONEST)[0], "ask forty")  # one person fewer the week before
+        self.assertEqual(self.kinds(two, *mate, ("Low", "2026000001", "2026-09-12", 48.19, {}), *self.HONEST)[0], "short")
 
 
     def test_a_payroll_filed_twice_is_counted_once(self):
@@ -315,8 +322,9 @@ class TheAnswers(unittest.TestCase):
                 paid = i["st_hours"] * i["st_rate"] + i["ot_hours"] * i["ot_rate"]
                 least = t["ordinary"] * t["wage"] + t["late"] * t["overtime"]
                 self.assertAlmostEqual(paid, t["paid"], places=3)
+                self.assertGreaterEqual(t["counted"], t["paid"] - 0.001)
                 self.assertAlmostEqual(least, t["least"], places=2)
-                self.assertTrue(-0.001 <= least - paid - i["owed"] < 0.0101, i)
+                self.assertTrue(-0.001 <= least - t["counted"] - i["owed"] < 0.0101, i)
                 self.assertAlmostEqual(t["ordinary"] + t["late"], i["st_hours"] + i["ot_hours"], places=6)
                 self.assertGreaterEqual(i["law"]["confirmed_by"], 1)
                 self.assertEqual(t["wage"], i["law"]["rate"])

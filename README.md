@@ -33,11 +33,11 @@ The State's record changes every day, so your figures will differ a little from 
 
 | Result | Meaning | Lines |
 |---|---|---|
-| **Short** | Everything the line pays is less than the least the State allows anyone in that trade there for those hours | 1,131, at 175 firms, at least $129,373 |
-| **Ask** | It breaks a rule on its face, but pays enough in total, or its own numbers point to an innocent reason. The page says which question to ask, once for all weeks at the same rate | 16,312, which are about 5,200 questions |
-| **A listed wage** | The rate is a wage the State lists for that trade there, to the cent, alone or with its benefits | 434,297 |
-| **Nothing found** | Nothing below the law on its face | 364,340 |
-| **Not judged** | The record or the program cannot decide, and it says why | 45,276 |
+| **Short** | Everything the line pays is less than the least the State allows anyone in that trade there for those hours | 572, at 110 firms, at least $91,874 |
+| **Ask** | It breaks a rule on its face, but pays enough in total, or its own numbers point to an innocent reason. The page says which question to ask, once for all weeks at the same rate | 17,001, which are about 5,300 questions |
+| **A listed wage** | The rate is a wage the State lists for that trade there, to the cent, alone or with its benefits | 434,946 |
+| **Nothing found** | Nothing below the law on its face | 363,691 |
+| **Not judged** | The record or the program cannot decide, and it says why | 45,146 |
 
 ## What it cannot see
 

@@ -22,8 +22,8 @@ Then, to find innocent readings that one line alone cannot show:
 * The rate is what this firm, or another firm under the same listed wages, files for apprentices.
 * The rate is exactly 80% (or another common step) of what the firm pays, or paid before this
   edition of the law, to its journeyworkers in the same trade.
-* More than 40 ordinary hours may be two weeks on one line, unless the same firm filed the week
-  before or after for the same project by itself.
+* More than 40 ordinary hours may be two weeks on one line, unless as many people were filed at
+  that rate on that project the week before. Then nobody's week is missing.
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from . import jobs, record
-from .check import CENT, COMMON_STEPS, FULL_WEEK, Law, Line, Verdict, check, family, is_round
+from .check import CENT, COMMON_STEPS, FULL_WEEK, Law, Line, Verdict, check, explains, family, is_round
 
 KINDS = ("right", "clear", "ask", "short", "unknown")
 FLAGGED = ("ask", "short")
@@ -72,7 +72,7 @@ class Known:
         self.journey_before = defaultdict(set)  # the same, journeyworkers only
         self.journey_now = defaultdict(set)  # lawful rates of journeyworkers since
         self.learners = defaultdict(lambda: defaultdict(set))  # (trade, rate) -> firm -> counties
-        self.weeks = defaultdict(set)  # (firm, project) -> weeks filed
+        self.crew = Counter()  # (firm, project, trade, rate, week) -> people filed
         self.unread = set()  # projects with something to say about them, not yet read at the State
 
     def as_filed(self, r: dict, line: Line, before_law: bool) -> None:
@@ -84,7 +84,7 @@ class Known:
             if not r["apprentice"]:
                 self.journey_before[who].add(rate)
         else:
-            self.weeks[(r["firm"], r["project"])].add(line.week_ending)
+            self.crew[self._crew(r, line, line.week_ending)] += 1
 
     def as_judged(self, r: dict, line: Line, v: Verdict) -> None:
         if v.kind == "right":
@@ -92,15 +92,16 @@ class Known:
         if v.kind in ("right", "clear") and not line.apprentice:
             self.journey_now[(r["firm"], family(r["trade"]))].add(line.straight_rate)
 
+    @staticmethod
+    def _crew(r: dict, line: Line, week: date) -> tuple:
+        return r["firm"], r["project"], line.trade, line.straight_rate, week
+
     def may_be_two_weeks(self, r: dict, line: Line) -> bool:
-        near = {line.week_ending - WEEK, line.week_ending + WEEK}
-        return line.straight_hours > FULL_WEEK + CENT and not near & self.weeks[(r["firm"], r["project"])]
+        now, before = (self.crew[self._crew(r, line, week)] for week in (line.week_ending, line.week_ending - WEEK))
+        return line.straight_hours > FULL_WEEK + CENT and now > before
 
     def apprentice_rate(self, r: dict, line: Line, v: Verdict, law: Law) -> str | None:
         """Words for why this rate is an apprentice's, if the record says so."""
-        if line.straight_hours > FULL_WEEK + CENT or (
-                line.overtime_hours and line.overtime_rate < 1.5 * line.straight_rate - 0.02):
-            return None  # unlawful for an apprentice too
         who, rate = (r["firm"], family(r["trade"])), round(line.straight_rate, 2)
         firms = self.learners.get((who[1], rate), {})
         if r["firm"] in firms:
@@ -182,8 +183,9 @@ def _in_the_record(r: dict, line: Line, v: Verdict, known: Known, law: Law, proj
         v = two if two.kind in FLAGGED else Verdict("ask", "forty", doubts=v.doubts, law=v.lowest, lowest=v.lowest)
     if v.kind == "short" and not line.apprentice and line.straight_rate < v.lowest["rate"] - CENT:
         label = known.apprentice_rate(r, line, v, law)
-        if label:
-            v = Verdict("ask", "title", doubts=v.doubts, lowest=v.lowest, law=dict(v.law, label=label, rate=line.straight_rate))
+        as_learner = dict(v.law, label=label, rate=line.straight_rate, outside=0.0)
+        if label and explains(line, as_learner, v.total, 1):
+            v = Verdict("ask", "title", doubts=v.doubts, lowest=v.lowest, law=as_learner)
     for entry in (v.law, v.lowest):
         others = known.confirmed[_entry(entry)] - {r["firm"]}
         entry["confirmed_by"] = len(others)
@@ -232,7 +234,7 @@ def item(r: dict, v: Verdict, kept: bool, times: int) -> dict:
         st_hours=r["st_hours"], ot_hours=r["ot_hours"], st_rate=r["st_rate"], ot_rate=r["ot_rate"],
         week_pay=r["week_pay"], owed=round(v.owed, 2),
         if_not=round(sum(d["owed"] for d in v.doubts), 2),  # ask: missing if no innocent reading is true
-        total=tidy(v.total) if v.total else None, law=entry(v.law), lowest=entry(v.lowest),
+        total=tidy(v.total) if v.total else None, law=entry(v.law), lowest=entry(v.lowest), still=v.law.get("still", 0),
         kept_old_rate=kept, source=record.line_url(r),
     )
 

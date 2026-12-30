@@ -70,9 +70,14 @@ function name(real, kind = "Firm") {
 
 const BOOK = "footing.answers";
 const RESULTS = { asked: "Asked, no answer yet", explained: "The firm explained it", corrected: "The form was wrong and is corrected", paid: "The workers were paid the difference" };
+const REOPENED = "The question was opened again"; // an entry like any other: nothing is ever erased
 
+// For each job and firm, every entry in the order it was made.
 function readBook() {
-  try { return JSON.parse(localStorage.getItem(BOOK)) || {}; } catch { return {}; }
+  try {
+    const book = JSON.parse(localStorage.getItem(BOOK)) || {};
+    return Object.fromEntries(Object.entries(book).map(([k, a]) => [k, Array.isArray(a) ? a : [a]]));
+  } catch { return {}; }
 }
 function writeBook(book) {
   try { localStorage.setItem(BOOK, JSON.stringify(book)); return true; } catch { return false; }
@@ -82,8 +87,8 @@ const page = (i) => `${job(i.project)}|${i.firm}`;
 const lineKey = (i) => [i.week, i.trade, i.st_hours, i.st_rate, i.ot_hours, i.ot_rate, i.week_pay].join("|");
 
 function settled(i, book = readBook()) {
-  const a = book[page(i)];
-  return Boolean(a && a.result !== "asked" && a.lines.includes(lineKey(i)));
+  const last = (book[page(i)] || []).findLast((a) => a.lines.includes(lineKey(i)) && a.result !== "asked");
+  return Boolean(last && RESULTS[last.result]);
 }
 
 // What is still open among these lines, once the recorded answers are taken into account.
@@ -113,7 +118,16 @@ function gather(items) {
   }).sort((a, b) => (a.kind !== "short") - (b.kind !== "short") || b.owed - a.owed || b.if_not - a.if_not);
 }
 
-const answered = (a) => `${day(a.on)}: ${RESULTS[a.result]}.${a.note ? ` "${a.note}"` : ""}`;
+const answered = (a) => `${day(a.on)}, ${many(a.lines.length, "line")}: ${RESULTS[a.result] || REOPENED}.${a.note ? ` "${a.note}"` : ""}`;
+
+// With names hidden, links carry a number instead of the name.
+const shy = [];
+const to = (kind, id) => {
+  if (!HIDE) return `#/${kind}/${id}`;
+  if (!shy.includes(`${kind}|${id}`)) shy.push(`${kind}|${id}`);
+  return `#/${kind}/hidden-${shy.indexOf(`${kind}|${id}`)}`;
+};
+const from = (id) => (/^hidden-\d+$/.test(id || "") ? shy[+id.slice(7)]?.split("|")[1] : id);
 
 const interest = (items) => items.reduce((sum, i) => {
   const days = Math.max(0, (Date.now() - Date.parse(`${i.week}T00:00:00Z`)) / 864e5);
@@ -151,7 +165,7 @@ function question(i, owed = i.if_not) {
   const paid = `Paid ${rate(i.st_rate)} an hour.`;
   return {
     title: () => [`${paid} That is ${law.label}. The form says ${i.apprentice ? "apprentice" : "journeyworker"}.`,
-      `If this is a registered apprentice, correct the title on the form. If not, ${otherwise}`],
+      `If this is a registered apprentice, correct the title on the form${i.still ? `, and at least ${money(i.still)} is still missing for overtime` : ""}. If not, ${otherwise}`],
     county: () => [`${paid} That is exactly the wage listed for this trade in ${law.county} County. The State's record puts this job in ${place(i)}.`,
       `If the firm used the wage of the wrong county, ${otherwise}`],
     residential: () => [`${paid} That is exactly the State's wage for this trade on residential work.`,
@@ -168,8 +182,8 @@ function question(i, owed = i.if_not) {
     rate: () => [`The ordinary rate of ${rate(i.st_rate)} is below the lowest wage listed for this trade, ${rate(i.lowest.rate)}. In total the line still pays enough.`,
       `Check the rate that was typed. If it is right, ${otherwise}`],
     week: () => [`At these rates the line pays ${money(i.total.paid)}, less than the least the law allows for these hours (${money(i.total.least)}). ` +
-      `But the form's total for the week is ${money(i.week_pay)}. That is enough, if all of it is for these hours.`,
-      `Ask what the total covers. If it includes other work, ${otherwise}`],
+      `But the form's total for the week is ${money(i.week_pay)}. That is enough, if it is for this project only, as the State asks.`,
+      `Ask which number is right. If the total includes other work, ${otherwise}`],
     slip: () => [law.label, `Ask for the rate that was paid. If the form is right, ${otherwise}`],
     box: () => [`${hours(i.ot_hours)} are filed as overtime, at a rate too low for overtime. The whole week has only ${hours(i.st_hours + i.ot_hours)}.`,
       `If they were ordinary hours, move them on the form. If they were overtime, ${otherwise}`],
@@ -187,10 +201,10 @@ function sum(i) {
   return [
     [`The line pays: ${add(paid)} = `, money(t.paid)],
     [`The least the State allows for these hours: ${add(least)} = `, money(t.least)],
+    t.counted > t.paid && [`But the form says that ${money(i.week_pay)} was paid for the week. That is more than its rates add up to, so it is counted instead: `, money(t.counted)],
     ["Missing: at least ", money(i.owed)],
     `${rate(t.wage)} is the lowest wage it lists for ${i.apprentice ? "an apprentice in " : ""}this trade in ${place(i)}.` +
       (t.late ? " Overtime is that wage and a half." : ""),
-    i.week_pay > t.least && `The form's total for the week is ${money(i.week_pay)}. With only ${hours(i.st_hours + i.ot_hours)} on this line, it most likely covers other work too.`,
     i.kept_old_rate && "The firm paid this same rate before 1 July 2026, when the State's wages went up.",
     "An innocent reason would be on the form: " + (i.st_rate < t.wage && !i.apprentice ? "an apprentice filed as a journeyworker, " : "") +
       "a wrong trade, address, rate or number of hours. Then correct the form.",
@@ -253,7 +267,7 @@ function csv(items) {
   const head = ["firm", "project", "week_ending", "trade", "identical_lines", "hours", "rate", "overtime_hours", "overtime_rate",
     "result", "at_least_short", "owed_if_no_innocent_reason", "lowest_lawful_wage", "schedule_page", "state_record"];
   const cell = (v) => `"${String(v).replace(/"/g, '""').replace(/^([=+@-])/, "'$1")}"`;
-  const rows = items.map((i) => [name(i.firm), i.project, i.week, i.trade, i.times, i.st_hours, i.st_rate, i.ot_hours, i.ot_rate,
+  const rows = items.map((i) => [name(i.firm), HIDE ? "" : i.project, i.week, i.trade, i.times, i.st_hours, i.st_rate, i.ot_hours, i.ot_rate,
     i.kind === "short" ? "below the law as filed" : `ask about ${TOPIC[i.why]}`, i.owed.toFixed(2), i.if_not.toFixed(2),
     i.lowest.rate, i.lowest.page, HIDE ? "" : i.source]);
   return [head, ...rows].map((r) => r.map(cell).join(",")).join("\r\n");
@@ -304,7 +318,7 @@ function showLetter(firm, project, items) {
         try { await navigator.clipboard.writeText(text.value); said.textContent = "Copied."; }
         catch { text.select(); said.textContent = "Press Ctrl+C to copy."; }
       } }, "Copy the letter"),
-      el("button", { type: "button", cls: "quiet", onclick: () => box.close() }, "Close"), said));
+      el("button", { type: "button", cls: "quiet", onclick: () => box.remove() }, "Close"), said));
   box.addEventListener("close", () => box.remove());
   document.body.append(box);
   box.showModal();
@@ -317,7 +331,8 @@ function proof(body, what) {
   return el("section", { cls: "proof" },
     el("h3", {}, "Keep this as proof that you checked"),
     el("p", {}, "One of the things New York may weigh when it sets a main contractor's penalty is whether it reviewed its subcontractors' certified payrolls (",
-      out(REVIEW_RULE, "12 NYCRR 221.1"), "). Print this page and keep it with the job."),
+      out(REVIEW_RULE, "12 NYCRR 221.1"), "). Print this page and keep it with the job. "),
+    el("p", {}, el("b", {}, "It also shows what you knew, and when."), " So write to the firm first, record what it says, and ask your lawyer before you send it to anyone."),
     el("p", { cls: "note" }, `${what}: ${many(body.lines, "line")} filed, ${count(judgedOf(body))} of them judged, on ${day(today())}. ` +
       `State's record of ${day(stats.published)}, fingerprint ${short(stats.fingerprint)}. ` +
       `Wage schedule of ${stats.law.published}, fingerprint ${short(stats.law.sha256)}.`),
@@ -326,27 +341,26 @@ function proof(body, what) {
 }
 
 function recordAnswer(project, firm, items, done) {
-  const book = readBook();
-  const old = book[`${project}|${firm}`];
+  const key = `${project}|${firm}`;
+  const left = items.filter((i) => !settled(i));
+  const about = left.length ? left : items; // an answer covers what is open now
   const note = el("textarea", { id: "said", rows: 3 });
-  note.value = old?.note || "";
-  const choices = Object.entries(RESULTS).map(([value, text]) =>
-    el("label", { cls: "choice" }, el("input", { type: "radio", name: "result", value, checked: value === (old?.result || "asked") }), text));
+  const choices = Object.entries({ ...RESULTS, ...(left.length < items.length && { reopened: REOPENED }) }).map(([value, text]) =>
+    el("label", { cls: "choice" }, el("input", { type: "radio", name: "result", value, checked: value === "asked" }), text));
   const said = el("span", { role: "status", cls: "note" });
-  const close = () => { box.close(); done(); };
   const box = el("dialog", { "aria-label": "Record the answer" },
     el("h3", {}, `What did ${name(firm)} say?`),
-    el("fieldset", {}, el("legend", {}, `About ${many(gather(items).length, "point")}, ${many(items.length, "line")} on this job`), choices),
+    el("fieldset", {}, el("legend", {}, `About ${many(gather(about).length, "point")}, ${many(about.length, "line")} on this job`), choices),
     el("label", { for: "said" }, "In their words, with any proof they sent (optional)"), note,
-    el("p", { cls: "note" }, "Kept in this browser only, and printed with this page. Lines filed later will be new questions."),
+    el("p", { cls: "note" }, "Added to the history of this firm on this job. Earlier entries stay as they are. Kept in this browser only."),
     el("div", { cls: "actions" },
       el("button", { type: "button", onclick: () => {
-        book[`${project}|${firm}`] = { on: today(), result: box.querySelector("input:checked").value,
-          note: note.value.trim(), lines: items.map(lineKey) };
-        if (writeBook(book)) close(); else said.textContent = "This browser does not keep data. Print the page instead.";
+        const result = box.querySelector("input:checked").value;
+        const book = readBook();
+        book[key] = [...(book[key] || []), { on: today(), at: new Date().toISOString(), result, note: note.value.trim(), lines: (result === "reopened" ? items : about).map(lineKey) }];
+        if (writeBook(book)) { box.remove(); done(); } else said.textContent = "This browser does not keep data. Print the page instead.";
       } }, "Save"),
-      old ? el("button", { type: "button", cls: "quiet", onclick: () => { delete book[`${project}|${firm}`]; writeBook(book); close(); } }, "Take it back") : null,
-      el("button", { type: "button", cls: "quiet", onclick: () => box.close() }, "Close"), said));
+      el("button", { type: "button", cls: "quiet", onclick: () => box.remove() }, "Close"), said));
   box.addEventListener("close", () => box.remove());
   document.body.append(box);
   box.showModal();
@@ -409,22 +423,24 @@ async function showProject(key) {
     el("table", {},
       el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Firm"), el("th", { scope: "col", cls: "num" }, "Lines"), el("th", { scope: "col" }, "Last week filed"), el("th", { scope: "col" }, "Result"))),
       el("tbody", {}, body.firms.map((f) => el("tr", {},
-        el("td", { cls: "name" }, el("a", { href: `#/firm/${f.id}` }, name(f.key))),
+        el("td", { cls: "name" }, el("a", { href: to("firm", f.id) }, name(f.key))),
         el("td", { cls: "num", "data-label": "Lines" }, count(f.lines)),
         el("td", { cls: "when", "data-label": "Last week filed" }, day(f.last)),
-        el("td", {}, tag(statusOf(of(f), f.judged, f.lines)), book[`${key}|${f.key}`] ? el("span", { cls: "note" }, ` ${RESULTS[book[`${key}|${f.key}`].result]}`) : null))))),
+        el("td", {}, tag(statusOf(of(f), f.judged, f.lines)), book[`${key}|${f.key}`] ? el("span", { cls: "note" }, ` ${RESULTS[book[`${key}|${f.key}`].at(-1).result] || REOPENED}`) : null))))),
     ...flagged.map((f) => {
       const items = of(f);
-      const a = book[`${key}|${f.key}`];
-      const fresh = a ? items.filter((i) => !a.lines.includes(lineKey(i))) : [];
+      const history = book[`${key}|${f.key}`] || [];
+      const fresh = history.length ? items.filter((i) => !history.some((a) => a.lines.includes(lineKey(i)))) : [];
+      const left = items.filter((i) => !settled(i, book));
       return el("section", {},
         el("h3", {}, name(f.key)),
-        a ? el("p", { cls: "answer" }, answered(a), fresh.length ? ` ${many(fresh.length, "line")} filed since then.` : null) : null,
+        history.map((a) => el("p", { cls: "answer" }, answered(a))),
+        fresh.length ? el("p", {}, `${many(fresh.length, "line")} filed since then.`) : null,
         el("div", { cls: "actions" },
           el("button", { type: "button", cls: "quiet",
-            onclick: () => showLetter(f.key, HIDE ? title : `${body.name || ""} (${key})`, a && a.result !== "asked" ? fresh : items) }, "Write to this firm"),
+            onclick: () => showLetter(f.key, HIDE ? title : `${body.name || ""} (${key})`, left.length ? left : items) }, "Write to this firm"),
           el("button", { type: "button", cls: "quiet", onclick: () => recordAnswer(key, f.key, items, () => showProject(key)) },
-            a ? "Change the answer" : "Record the answer")),
+            history.length ? "Add to the history" : "Record the answer")),
         cards(items, false));
     }),
     notJudged(body) || "", proof(body, HIDE ? title : `Project ${key}`));
@@ -447,7 +463,7 @@ async function showFirm(id) {
     body.projects.length ? el("table", {},
       el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Project"), el("th", { scope: "col", cls: "num" }, "Lines"), el("th", { scope: "col" }, "Result"))),
       el("tbody", {}, body.projects.slice(0, 200).map((p) => el("tr", {},
-        el("td", { cls: "name" }, el("a", { href: `#/project/${p.key}` }, HIDE ? name(p.key, "Project") : p.name || p.key)),
+        el("td", { cls: "name" }, el("a", { href: to("project", p.key) }, HIDE ? name(p.key, "Project") : p.name || p.key)),
         el("td", { cls: "num", "data-label": "Lines" }, count(p.lines)),
         el("td", {}, tag(statusOf(body.items.filter((i) => job(i.project) === p.key), p.judged, p.lines))))))) : "", proof(body, name(body.firm)));
 }
@@ -472,30 +488,31 @@ async function showList() {
       const number = t.match(/20[0-3]\d{7}/);
       if (number) {
         const body = await find("project", number[0]).catch(() => null);
-        rows.push({ typed: t, body, href: `#/project/${number[0]}`, text: name(`${number[0]} ${body?.name || ""}`, "Project") });
+        rows.push({ typed: t, body, href: to("project", number[0]), text: name(`${number[0]} ${body?.name || ""}`, "Project") });
         continue;
       }
       const p = plain(t);
       let found = index.get(p) || [];
       if (!found.length && p.length > 3) found = all.filter((f) => plain(f[0]).startsWith(p)).slice(0, 5);
       if (!found.length) rows.push({ typed: t });
-      for (const f of found) rows.push({ typed: t, body: await find("firm", f[1]), href: `#/firm/${f[1]}`, text: name(f[0]) });
+      const unsure = found.length > 1 ? ` (one of ${found.length} that fit "${t}")` : "";
+      for (const f of found) rows.push({ typed: t, body: await find("firm", f[1]), href: to("firm", f[1]), text: name(f[0]), unsure });
     }
-    const firms = rows.filter((r) => r.href?.startsWith("#/firm"));
+    const firms = rows.filter((r) => r.href?.startsWith("#/firm") && !r.unsure);
     for (const r of rows) r.owed = r.body ? open(r.body.items).owed : -1;
-    const owed = (firms.length ? firms : rows).reduce((s, r) => s + Math.max(0, r.owed), 0); // a job and its firms overlap
+    const owed = (firms.length ? firms : rows.filter((r) => !r.unsure)).reduce((s, r) => s + Math.max(0, r.owed), 0); // a job and its firms overlap
     rows.sort((a, b) => b.owed - a.owed);
     const row = (r) => {
       const s = r.body ? statusOf(r.body.items, judgedOf(r.body), r.body.lines)
         : { cls: "none", text: "No paid payroll line found since 1 July" };
-      return el("tr", {}, el("td", { cls: "name" }, r.body ? el("a", { href: r.href }, r.text) : r.typed),
+      return el("tr", {}, el("td", { cls: "name" }, r.body ? [el("a", { href: r.href }, r.text), r.unsure] : r.typed),
         el("td", { cls: "num", "data-label": "Lines" }, r.body ? count(r.body.lines) : "0"), el("td", {}, tag(s)));
     };
     result.replaceChildren(
       el("h3", {}, owed ? `Across this list, at least ${money(owed)} is missing as filed` : "Nothing below the law was found for this list"),
       el("table", {}, el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Firm or project"), el("th", { scope: "col", cls: "num" }, "Lines"), el("th", { scope: "col" }, "Result"))),
         el("tbody", {}, rows.map(row))),
-      el("p", { cls: "note" }, "A firm's amount covers all its public work, not only yours. Paste a project number to see one job. " +
+      el("p", { cls: "note" }, "A name that fits several firms is not in the sum above. A firm's amount covers all its public work, not only yours. Paste a project number to see one job. " +
         "A name that is not found may be filed under another spelling, or may not have filed."));
   };
   answer.replaceChildren(
@@ -507,16 +524,22 @@ async function showList() {
 
 // The answers belong to whoever recorded them, so they can be saved, moved and shared as one file.
 function carryBook() {
-  const size = Object.keys(readBook()).length;
+  const size = Object.values(readBook()).flat().length;
   const said = el("span", { role: "status", cls: "note" });
   const pick = el("input", { type: "file", accept: "application/json", "aria-label": "Answers saved earlier", hidden: true, onchange: async () => {
     try {
       const theirs = JSON.parse(await pick.files[0].text());
       const mine = readBook();
       let added = 0;
-      for (const [k, a] of Object.entries(theirs)) {
-        if (!RESULTS[a?.result] || !Array.isArray(a.lines) || !/^\d{4}-\d\d-\d\d$/.test(a.on)) throw new Error("not a book");
-        if (!mine[k] || mine[k].on < a.on) { mine[k] = { on: a.on, result: a.result, note: String(a.note || ""), lines: a.lines.map(String) }; added += 1; }
+      const same = (a) => [a.at || a.on, a.result, a.note, a.lines.join()].join("\n");
+      for (const [k, list] of Object.entries(theirs)) {
+        for (const a of [list].flat()) {
+          if (!(RESULTS[a?.result] || a?.result === "reopened") || !Array.isArray(a.lines) || !/^\d{4}-\d\d-\d\d$/.test(a.on)) throw new Error("not a book");
+          const entry = { on: a.on, at: String(a.at || a.on), result: a.result, note: String(a.note || ""), lines: a.lines.map(String) };
+          if ((mine[k] || []).some((b) => same(b) === same(entry))) continue;
+          mine[k] = [...(mine[k] || []), entry].sort((x, y) => (x.at || x.on).localeCompare(y.at || y.on));
+          added += 1;
+        }
       }
       said.textContent = writeBook(mine) ? `${many(added, "answer")} added.` : "This browser does not keep data.";
     } catch { said.textContent = "That file holds no answers saved from here."; }
@@ -572,7 +595,7 @@ function showAbout() {
         " for the wages, the interest and the penalty, whether it knew or not. In one case the State's hearing officer ",
         out("https://statistics.labor.ny.gov/legal/adjudication/pdf/public-work/leo-construction-report-recommendation.pdf", "held three main contractors responsible"),
         " for shortfalls of $66.68, $255.08, $533.91 and $1,108.29. The rules let it reduce the penalty for a contractor who, among other things, ",
-        out(REVIEW_RULE, "reviewed the certified payrolls"), ". In that case it did not."),
+        out(REVIEW_RULE, "reviewed the certified payrolls"), ". In that case it gave no reduction for that. The officer did cut the penalty asked for from 25% to 5%, and waived about five years of interest."),
       el("p", {}, "Sources: ", out("https://data.ny.gov/d/w2zp-sf2x", "the State's payroll record"), " and ",
         out(stats.law.source, "the State's wage schedule"), " and its page for each project.")));
   document.querySelectorAll(".key .bar").forEach((n, x) => { n.className = ""; const i = el("i", {}); i.style.background = getComputedStyle(bar.children[x]).backgroundColor; n.append(i); });
@@ -594,11 +617,11 @@ async function search() {
   const p = plain(typed) || typed.toLowerCase();
   const score = (s) => (s === p ? 0 : s.startsWith(p) ? 1 : s.includes(` ${p}`) ? 2 : s.includes(p) ? 3 : 9);
   const f = firms.map((r) => [score(plain(r[0])), r]).filter((x) => x[0] < 9).sort((a, b) => a[0] - b[0] || b[1][2] - a[1][2]).slice(0, 7)
-    .map(([, r]) => ({ href: `#/firm/${r[1]}`, text: name(r[0]), more: many(r[2], "line") }));
+    .map(([, r]) => ({ href: to("firm", r[1]), text: name(r[0]), more: many(r[2], "line") }));
   const digits = typed.replace(/\D/g, "");
   const j = projects.filter((r) => (digits.length > 3 && r[0].startsWith(digits.slice(0, 10))) || (p.length > 4 && plain(r[1]).includes(p)))
     .sort((a, b) => b[3] - a[3]).slice(0, digits.length > 3 ? 7 : 4)
-    .map((r) => ({ href: `#/project/${r[0]}`, text: HIDE ? name(r[0], "Project") : `${r[0]} ${r[1]}`, more: many(r[2], "firm") }));
+    .map((r) => ({ href: to("project", r[0]), text: HIDE ? name(r[0], "Project") : `${r[0]} ${r[1]}`, more: many(r[2], "firm") }));
   found = digits.length > 3 ? [...j, ...f] : [...f, ...j];
   at = -1;
   hits.replaceChildren(...found.map((h, n) => el("li", { role: "option", id: `hit${n}`, "aria-selected": "false",
@@ -648,7 +671,8 @@ $("search").addEventListener("submit", async (e) => {
 let stats;
 
 async function route() {
-  const [, page, id] = location.hash.split("/");
+  const [, page, given] = location.hash.split("/");
+  const id = from(given);
   const inside = page && page !== "";
   for (const part of [$("ask").querySelector("h1"), $("ask").querySelector(".lead"), $("example")]) part.hidden = Boolean(inside);
   document.title = "Footing: check the payroll you answer for";
