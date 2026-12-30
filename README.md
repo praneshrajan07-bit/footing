@@ -18,7 +18,7 @@ python -m footing open      opens the page in your browser
 
 Then type `2025013367`, or a contractor's name. Take any line it calls short and open the two links beside it: that line on the State's own site, and the page of the State's wage schedule where the wage is printed. Do the sum on a calculator.
 
-When the firm answers, press *Record the answer*. The question closes, the page can be printed as a dated record that you reviewed the payroll, and a line filed later is a new question.
+When the firm answers, press *Record the answer*. The question closes, every answer stays in the history, and a line filed later is a new question.
 
 To try to break it:
 
@@ -27,7 +27,7 @@ python -m footing prove     a false law, planted underpayments, honest mistakes,
 python -m unittest          31 tests: about ten seconds
 ```
 
-The State's record changes every day, so your figures will differ a little from the ones written here (29 December 2026). If `build` says that some projects have not been read at the State yet, run `python -m footing jobs` and build again.
+The State's record changes every day, so your figures will differ a little from the ones written here (29 December 2026). If `build` says that some projects have not been read at the State yet, run `python -m footing jobs` and build again. Reading a new edition of the wage schedule needs the free program `pdftotext`; nothing else does.
 
 ## What it says about a line
 
@@ -38,6 +38,8 @@ The State's record changes every day, so your figures will differ a little from 
 | **A listed wage** | The rate is a wage the State lists for that trade there, to the cent, alone or with its benefits | 434,946 |
 | **Nothing found** | Nothing below the law on its face | 363,691 |
 | **Not judged** | The record or the program cannot decide, and it says why | 45,146 |
+
+The sums are small. Half of the short lines are under $106, and one job in ninety has any. What a contractor buys here is not the money found but not being surprised.
 
 ## What it cannot see
 
